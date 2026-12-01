@@ -586,7 +586,7 @@
         <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
           <div>
             <h2 class="text-lg font-extrabold text-white">الأجهزة والخطوط (الإدخال السريع)</h2>
-            <p class="text-xs text-slate-400">ابحث باسم الجهاز لإظهار شرائحه • الرصيد المبيت يُخصم من ليمت اليوم فقط كإشارة تنبيه دون خصمه من ليمت الشهر • متابعة ليمت الاستلام والإرسال</p>
+            <p class="text-xs text-slate-400">ابحث باسم الجهاز لإظهار شرائحه • الرصيد المبيت يُخصم من ليمت اليوم ومن ليمت الشهر أيضاً عند تصفير الليمت الشهري • متابعة ليمت الاستلام والإرسال</p>
           </div>
           <div class="flex flex-wrap items-center gap-2">
             <button type="button" onclick="window.openDeviceModal()"
@@ -2208,7 +2208,8 @@
 
       function getSimRemainingMonthlyRecv(sim) {
         const monthlyLimit = Math.max(0, parseNum(sim.monthlyRecvLimit ?? sim.monthlyLimit ?? 0));
-        const monthlyUsed = Math.max(0, parseNum(sim.monthlyRecv || 0));
+        const monthlyOpening = Math.max(0, parseNum(sim.monthlyOpeningCarry || 0));
+        const monthlyUsed = monthlyOpening + Math.max(0, parseNum(sim.monthlyRecv || 0));
         return Math.max(0, monthlyLimit - monthlyUsed);
       }
 
@@ -3059,8 +3060,10 @@
           sim.nextDaySend = 0;
           sim.monthlySend = 0;
           sim.closedForMonth = false;
-          sim.openingCarry = Math.max(0, parseNum(sim.balance));
-          sim.hasActivity = parseNum(sim.balance) > 0;
+          const carryAmt = Math.max(0, parseNum(sim.balance));
+          sim.openingCarry = carryAmt;
+          sim.monthlyOpeningCarry = carryAmt;
+          sim.hasActivity = carryAmt > 0;
         });
         const stamp = nowStamp();
         state.logs.months.unshift({
