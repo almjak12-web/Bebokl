@@ -4511,10 +4511,11 @@
           return `${s.label} ${s.phone} ${dev ? dev.name : ''}`.toLowerCase().includes(q);
         });
 
+        const nq = normalizeSearchText(q);
         const activeLogs = referenceArchiveView ? referenceArchiveView.logs : state.logs;
-        const egpTxs = activeLogs.egp.filter((r) => `${r.clientName} ${r.note || ''}`.toLowerCase().includes(q) && isDateInRange(r.dateStr, dateFrom, dateTo));
-        const usdtTxs = activeLogs.usdt.filter((r) => `${r.clientName}`.toLowerCase().includes(q) && isDateInRange(r.dateStr, dateFrom, dateTo));
-        const lineTxs = activeLogs.lines.filter((r) => `${r.deviceName} ${r.simLabel} ${r.simPhone}`.toLowerCase().includes(q) && isDateInRange(r.dateStr, dateFrom, dateTo));
+        const egpTxs = activeLogs.egp.filter((r) => normalizeSearchText(`${r.clientName} ${r.note || ''} ${r.amount}`).includes(nq) && isDateInRange(r.dateStr, dateFrom, dateTo));
+        const usdtTxs = activeLogs.usdt.filter((r) => normalizeSearchText(`${r.clientName} ${r.amountInput} ${r.usdtDelta}`).includes(nq) && isDateInRange(r.dateStr, dateFrom, dateTo));
+        const lineTxs = activeLogs.lines.filter((r) => normalizeSearchText(`${r.deviceName} ${r.simLabel} ${r.simPhone} ${r.amount}`).includes(nq) && isDateInRange(r.dateStr, dateFrom, dateTo));
 
         const egpLiSum = egpTxs.filter((x) => x.side === 'li').reduce((a, b) => a + parseNum(b.amount), 0);
         const egpAlaySum = egpTxs.filter((x) => x.side === 'alay').reduce((a, b) => a + parseNum(b.amount), 0);
@@ -4594,30 +4595,12 @@
         const badgeEl = document.getElementById('statementNetBadge');
         if (!wrapper) return;
 
+        const nq = normalizeSearchText(q);
         const matchItem = (textBlob, itemDate) => {
-          const okQ = !q || textBlob.toLowerCase().includes(q);
+          const okQ = !nq || normalizeSearchText(textBlob).includes(nq);
           const okD = isDateInRange(itemDate, dateFrom, dateTo);
           return okQ && okD;
         };
-
-        if (q) {
-          const lineMatches = state.logs.lines.filter((r) => matchItem(`${r.deviceName} ${r.simLabel} ${r.simPhone} ${r.amount} ${r.type}`, r.dateStr));
-          const egpMatches = activeLogs.egp.filter((r) => matchItem(`${r.clientName} ${r.amount} ${r.note || ''} ${r.side}`, r.dateStr));
-          const usdtMatches = activeLogs.usdt.filter((r) => matchItem(`${r.clientName} ${r.kind} ${r.amountInput} ${r.usdtDelta}`, r.dateStr));
-
-          const countMap = { lines: lineMatches.length, egp: egpMatches.length, usdt: usdtMatches.length };
-          if ((state.archiveTab === 'lines' || state.archiveTab === 'egp' || state.archiveTab === 'usdt') && countMap[state.archiveTab] === 0) {
-            if (egpMatches.length > 0) state.archiveTab = 'egp';
-            else if (usdtMatches.length > 0) state.archiveTab = 'usdt';
-            else if (lineMatches.length > 0) state.archiveTab = 'lines';
-            document.querySelectorAll('.arch-tab').forEach((b) => {
-              const active = b.getAttribute('data-archtab') === state.archiveTab;
-              b.className = active
-                ? 'arch-tab px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-500 text-slate-950'
-                : 'arch-tab px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-800 text-slate-300';
-            });
-          }
-        }
 
         const activeLogs = referenceArchiveView ? referenceArchiveView.logs : state.logs;
         const refBannerEl = document.getElementById('referenceArchiveBanner');
