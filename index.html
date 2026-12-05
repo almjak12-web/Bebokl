@@ -367,6 +367,10 @@
               <span id="dashSimBalance" class="font-bold text-slate-100">0.00</span>
             </div>
             <div class="flex justify-between text-xs">
+              <span class="text-amber-300">زيادات مستبعدة من الحسبة (بدون إسكرين):</span>
+              <span id="dashExcessExcluded" class="font-extrabold text-amber-300">0.00</span>
+            </div>
+            <div class="flex justify-between text-xs">
               <span class="text-slate-400">صافي الأرصدة المصرية (ليّ − عليّ):</span>
               <span id="dashEgpNet" class="font-bold text-slate-100">0.00</span>
             </div>
@@ -1026,6 +1030,10 @@
             class="arch-tab px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-500 text-slate-950">
             حركات الخطوط
           </button>
+          <button type="button" data-archtab="excess" onclick="window.setArchiveTab('excess')"
+            class="arch-tab px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-800 text-slate-300">
+            الزيادات
+          </button>
           <button type="button" data-archtab="egp" onclick="window.setArchiveTab('egp')"
             class="arch-tab px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-800 text-slate-300">
             معاملات المصري
@@ -1372,10 +1380,14 @@
           <label class="block text-xs text-slate-300 mb-1 font-bold">اسم العميل</label>
           <input id="newUsdtClientName" type="text" required placeholder="اسم العميل..." class="w-full px-3 py-2 text-sm" />
         </div>
-        <div class="grid grid-cols-2 gap-2.5">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
           <div>
-            <label class="block text-xs text-slate-300 mb-1 font-bold">سعر الإرسال الثابت (ج.م)</label>
+            <label class="block text-xs text-slate-300 mb-1 font-bold">سعر إرسال فودافون (ج.م)</label>
             <input id="newUsdtSendRate" type="text" inputmode="decimal" required placeholder="50.00" class="w-full px-3 py-2 text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs text-sky-300 mb-1 font-bold">سعر إرسال إنستا (ج.م)</label>
+            <input id="newUsdtInstaSendRate" type="text" inputmode="decimal" placeholder="نفس فودافون أو مخصص" class="w-full px-3 py-2 text-sm" />
           </div>
           <div>
             <label class="block text-xs text-slate-300 mb-1 font-bold">سعر الاستقبال الثابت (ج.م)</label>
@@ -1750,7 +1762,10 @@
         }
         merged.devices = Array.isArray(merged.devices) ? merged.devices : [];
         merged.egpClients = Array.isArray(merged.egpClients) ? merged.egpClients : [];
-        merged.usdtClients = Array.isArray(merged.usdtClients) ? merged.usdtClients : [];
+        merged.usdtClients = (Array.isArray(merged.usdtClients) ? merged.usdtClients : []).map((c) => ({
+          ...c,
+          instaSendRate: parseNum(c.instaSendRate) > 0 ? parseNum(c.instaSendRate) : parseNum(c.sendRate)
+        }));
         merged.usdtPlatforms = Array.isArray(merged.usdtPlatforms) ? merged.usdtPlatforms : def.usdtPlatforms;
         merged.logs.lines = Array.isArray(merged.logs.lines) ? merged.logs.lines : [];
         merged.logs.egp = Array.isArray(merged.logs.egp) ? merged.logs.egp : [];
@@ -2302,11 +2317,15 @@
         }
 
         const rate = Math.max(0, effectiveRate);
-        const netCapital = simCashTotal + egpNet + usdtInEgp;
+        const excessTotal = (Array.isArray(state.logs?.lines) ? state.logs.lines : [])
+          .filter((r) => r && r.type === 'recv' && Boolean(r.isExcess))
+          .reduce((sum, r) => sum + Math.max(0, parseNum(r.amount)), 0);
+        const netCapital = simCashTotal + egpNet + usdtInEgp - excessTotal;
 
         return {
           simCashTotal,
           egpNet,
+          excessTotal,
           usdtTotalNet,
           approvedQty,
           approvedRate,
@@ -2355,6 +2374,8 @@
         }
 
         document.getElementById('dashSimBalance').textContent = unlocked ? fmt(fin.simCashTotal) : '••••';
+        const exEl = document.getElementById('dashExcessExcluded');
+        if (exEl) exEl.textContent = unlocked ? `-${fmt(fin.excessTotal)}` : '••••';
         document.getElementById('dashEgpNet').textContent = unlocked ? fmt(fin.egpNet) : '••••';
         document.getElementById('dashUsdtNetQty').textContent = unlocked ? `${fmt(fin.usdtTotalNet, 2)} USDT` : '•••• USDT';
         document.getElementById('dashUsdtEgpValue').textContent = unlocked ? `${fmt(fin.usdtInEgp)} ج.م` : '•••• ج.م';
@@ -4032,6 +4053,8 @@
       window.openAddUsdtClientModal = function () {
         document.getElementById('newUsdtClientName').value = '';
         document.getElementById('newUsdtSendRate').value = '';
+        const instaEl = document.getElementById('newUsdtInstaSendRate');
+        if (instaEl) instaEl.value = '';
         document.getElementById('newUsdtRecvRate').value = '';
         document.getElementById('usdtClientModal').classList.add('open');
       };
@@ -4041,15 +4064,18 @@
         pushUndoStep('إضافة عميل USDT');
         const name = document.getElementById('newUsdtClientName').value.trim();
         const sendRate = parseNum(document.getElementById('newUsdtSendRate').value);
+        const rawInstaRate = parseNum(document.getElementById('newUsdtInstaSendRate')?.value);
+        const instaSendRate = rawInstaRate > 0 ? rawInstaRate : sendRate;
         const recvRate = parseNum(document.getElementById('newUsdtRecvRate').value);
         if (!name || sendRate <= 0 || recvRate <= 0) {
-          showToast('أدخل الاسم وسعر الإرسال والاستقبال بشكل صحيح', 'warn');
+          showToast('أدخل الاسم وسعر إرسال فودافون والاستقبال بشكل صحيح', 'warn');
           return;
         }
         state.usdtClients.push({
           id: uid('uc'),
           name,
           sendRate,
+          instaSendRate,
           recvRate,
           usdtNet: 0
         });
@@ -4064,12 +4090,14 @@
         if (!client) return;
         pushUndoStep(`تحديث أسعار ${client.name}`);
         const sRate = parseNum(document.getElementById(`sendRate_${clientId}`).value);
+        const iRate = parseNum(document.getElementById(`instaSendRate_${clientId}`)?.value);
         const rRate = parseNum(document.getElementById(`recvRate_${clientId}`).value);
-        if (sRate <= 0 || rRate <= 0) {
+        if (sRate <= 0 || iRate <= 0 || rRate <= 0) {
           showToast('أدخل أسعاراً صحيحة أكبر من صفر', 'warn');
           return;
         }
         client.sendRate = sRate;
+        client.instaSendRate = iRate;
         client.recvRate = rRate;
         saveState();
         renderUsdtPage();
@@ -4096,6 +4124,10 @@
         let rateUsed = 0;
         if (kind === 'egp_send') {
           rateUsed = Math.max(0.0001, parseNum(client.sendRate));
+          usdtDelta = amount / rateUsed;
+        } else if (kind === 'insta_send') {
+          const effectiveInstaRate = parseNum(client.instaSendRate) > 0 ? parseNum(client.instaSendRate) : parseNum(client.sendRate);
+          rateUsed = Math.max(0.0001, effectiveInstaRate);
           usdtDelta = amount / rateUsed;
         } else if (kind === 'egp_recv') {
           rateUsed = Math.max(0.0001, parseNum(client.recvRate));
@@ -4250,14 +4282,19 @@
                 <div class="text-sm font-extrabold ${netColor}">الصافي: ${fmt(net, 2)} USDT</div>
               </div>
 
-              <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 items-end">
+              <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 items-end">
                 <div>
-                  <label class="block text-[11px] text-slate-400 mb-1">سعر الإرسال الثابت (ج.م)</label>
+                  <label class="block text-[11px] text-emerald-300/90 mb-1">سعر إرسال فودافون (ج.م)</label>
                   <input id="sendRate_${c.id}" type="text" inputmode="decimal" value="${c.sendRate}"
                     class="w-full px-2.5 py-1.5 text-xs font-bold" />
                 </div>
                 <div>
-                  <label class="block text-[11px] text-slate-400 mb-1">سعر الاستقبال الثابت (ج.م)</label>
+                  <label class="block text-[11px] text-sky-300 mb-1">سعر إرسال إنستا (ج.م)</label>
+                  <input id="instaSendRate_${c.id}" type="text" inputmode="decimal" value="${parseNum(c.instaSendRate) > 0 ? c.instaSendRate : c.sendRate}"
+                    class="w-full px-2.5 py-1.5 text-xs font-bold text-sky-200 border-sky-500/35" />
+                </div>
+                <div>
+                  <label class="block text-[11px] text-rose-300/90 mb-1">سعر الاستقبال الثابت (ج.م)</label>
                   <input id="recvRate_${c.id}" type="text" inputmode="decimal" value="${c.recvRate}"
                     class="w-full px-2.5 py-1.5 text-xs font-bold" />
                 </div>
@@ -4267,12 +4304,19 @@
                 </button>
               </div>
 
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 <form onsubmit="window.submitUsdtOperation(event, '${c.id}', 'egp_send')">
-                  <label class="block text-[11px] text-emerald-300 mb-1 font-bold">إرسال مصري (+) (÷ ${fmt(c.sendRate, 2)}) - Enter</label>
+                  <label class="block text-[11px] text-emerald-300 mb-1 font-bold">إرسال فودافون (+) (÷ ${fmt(c.sendRate, 2)}) - Enter</label>
                   <input id="usdtInput_egp_send_${c.id}" type="text" inputmode="decimal" enterkeyhint="send"
-                    placeholder="مبلغ مصري مرسل (يزود USDT +)..."
+                    placeholder="إرسال فودافون مصري (+)..."
                     class="w-full px-3 py-2 text-xs font-bold text-emerald-300 border-emerald-500/35" />
+                </form>
+
+                <form onsubmit="window.submitUsdtOperation(event, '${c.id}', 'insta_send')">
+                  <label class="block text-[11px] text-sky-300 mb-1 font-bold">إرسال إنستا (+) (÷ ${fmt(parseNum(c.instaSendRate) > 0 ? c.instaSendRate : c.sendRate, 2)}) - Enter</label>
+                  <input id="usdtInput_insta_send_${c.id}" type="text" inputmode="decimal" enterkeyhint="send"
+                    placeholder="إرسال إنستا مصري (+)..."
+                    class="w-full px-3 py-2 text-xs font-bold text-sky-300 border-sky-500/40" />
                 </form>
 
                 <form onsubmit="window.submitUsdtOperation(event, '${c.id}', 'egp_recv')">
@@ -4308,6 +4352,17 @@
       }
 
       // Archive, Edit, Delete & PDF Export
+      window.toggleLineExcess = function (txId) {
+        const tx = (state.logs?.lines || []).find((x) => x.id === txId);
+        if (!tx || tx.type !== 'recv') return;
+        const nextVal = !Boolean(tx.isExcess);
+        pushUndoStep(nextVal ? `تعليم ${fmt(tx.amount)} كزيادة` : `إدخال زيادة ${fmt(tx.amount)} للحسبة`);
+        tx.isExcess = nextVal;
+        saveState();
+        renderAll();
+        showToast(nextVal ? `تم تمييز ${fmt(tx.amount)} كزيادة وإخراجها من الحسبة` : `تم إدخال ${fmt(tx.amount)} في الحسبة`);
+      };
+
       window.setArchiveTab = function (tab) {
         state.archiveTab = tab;
         localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
@@ -4346,7 +4401,7 @@
           pendingEdit = { kind, id };
           document.getElementById('editTxSummary').textContent = `عميل USDT: ${tx.clientName} • نوع الحركة: ${tx.kind}`;
           document.getElementById('editTxAmount').value = String(tx.amountInput);
-          const hasRate = tx.kind === 'egp_send' || tx.kind === 'egp_recv';
+          const hasRate = tx.kind === 'egp_send' || tx.kind === 'insta_send' || tx.kind === 'egp_recv';
           document.getElementById('editTxRateWrap').classList.toggle('hidden', !hasRate);
           document.getElementById('editTxRate').value = String(tx.rate || '');
           document.getElementById('editTxNote').value = tx.note || '';
@@ -4408,7 +4463,7 @@
           const oldDelta = parseNum(tx.usdtDelta);
 
           let newDelta = 0;
-          if (tx.kind === 'egp_send') newDelta = newAmt / newRate;
+          if (tx.kind === 'egp_send' || tx.kind === 'insta_send') newDelta = newAmt / newRate;
           else if (tx.kind === 'egp_recv') newDelta = -(newAmt / newRate);
           else if (tx.kind === 'free_send') newDelta = newAmt;
           else if (tx.kind === 'free_recv') newDelta = -newAmt;
@@ -4642,43 +4697,110 @@
 
         if (tab === 'lines') {
           const rows = activeLogs.lines.filter((r) =>
-            matchItem(`${r.deviceName} ${r.simLabel} ${r.simPhone} ${r.amount} ${r.type}`, r.dateStr)
+            matchItem(`${r.deviceName} ${r.simLabel} ${r.simPhone} ${r.amount} ${r.type} ${r.isExcess ? 'زيادة' : ''}`, r.dateStr)
           );
           titleEl.textContent = q ? `كشف حركات الخطوط — بحث: "${q}"` : 'سجل حركات الخطوط (استلام / إرسال)';
           metaEl.textContent = `عدد السجلات: ${rows.length}`;
           const sumRecv = rows.filter((x) => x.type === 'recv').reduce((a, b) => a + parseNum(b.amount), 0);
           const sumSend = rows.filter((x) => x.type === 'send').reduce((a, b) => a + parseNum(b.amount), 0);
-          badgeEl.textContent = `استلام: ${fmt(sumRecv)} | إرسال: ${fmt(sumSend)}`;
+          const sumExcess = rows.filter((x) => x.type === 'recv' && Boolean(x.isExcess)).reduce((a, b) => a + parseNum(b.amount), 0);
+          badgeEl.textContent = `استلام: ${fmt(sumRecv)} | إرسال: ${fmt(sumSend)}${sumExcess > 0 ? ` | زيادات: ${fmt(sumExcess)}` : ''}`;
 
           wrapper.innerHTML = summaryBlockHtml + `
-            <table class="w-full text-xs text-right border-collapse">
-              <thead>
-                <tr class="border-b border-slate-700 text-slate-400">
-                  <th class="py-2 px-2">الوقت</th>
-                  <th class="py-2 px-2">الشريحة / الجهاز</th>
-                  <th class="py-2 px-2">النوع</th>
-                  <th class="py-2 px-2">المبلغ</th>
-                  <th class="py-2 px-2">اليوم</th>
-                  <th class="py-2 px-2">إجراء</th>
-                </tr>
-              </thead>
-              <tbody>
-                ${rows.length === 0 ? `<tr><td colspan="6" class="py-5 text-center text-slate-400">لا توجد سجلات</td></tr>` : rows.map((r) => `
-                  <tr class="border-b border-slate-800/80">
-                    <td class="py-2 px-2 whitespace-nowrap">${r.fullTime}</td>
-                    <td class="py-2 px-2">${r.simLabel} <span class="text-slate-400">(${r.simPhone})</span></td>
-                    <td class="py-2 px-2 font-bold ${r.type === 'recv' ? 'text-emerald-400' : 'text-rose-400'}">${r.type === 'recv' ? 'استلام (+)' : 'إرسال (-)'}</td>
-                    <td class="py-2 px-2 font-extrabold">${fmt(r.amount)}</td>
-                    <td class="py-2 px-2">${r.dayBucket === 'next' ? 'الجديد' : 'الحالي'}</td>
-                    <td class="py-2 px-2 whitespace-nowrap space-x-1 space-x-reverse">
-                      <button type="button" onclick="window.openEditTx('line', '${r.id}')" class="bg-amber-500/20 text-amber-300 px-2 py-1 rounded">تعديل</button>
-                      <button type="button" onclick="window.openDeleteTx('line', '${r.id}')" class="bg-rose-500/20 text-rose-300 px-2 py-1 rounded">حذف</button>
-                    </td>
-                  </tr>
-                `).join('')}
-              </tbody>
-            </table>
+            <div class="space-y-2">
+              ${rows.length === 0 ? `<div class="py-6 text-center text-xs text-slate-400">لا توجد سجلات</div>` : rows.map((r) => {
+                const isRecv = r.type === 'recv';
+                const isEx = isRecv && Boolean(r.isExcess);
+                return `
+                  <div class="bg-slate-900/85 border ${isEx ? 'border-amber-400/60 bg-amber-950/15' : 'border-slate-800'} rounded-xl p-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div class="space-y-0.5 min-w-[180px]">
+                      <div class="flex flex-wrap items-center gap-1.5">
+                        <span class="font-extrabold text-white">${r.simLabel}</span>
+                        <span class="text-amber-300 font-bold">${r.simPhone}</span>
+                        <span class="font-bold ${isRecv ? 'text-emerald-400' : 'text-rose-400'}">${isRecv ? 'استلام (+)' : 'إرسال (-)'}</span>
+                        ${isEx ? `<span class="bg-amber-500 text-slate-950 font-black px-2 py-0.5 rounded-full text-[10px]">زيادة (خارج الحسبة)</span>` : ''}
+                      </div>
+                      <div class="text-[11px] text-slate-400">${r.fullTime} • ${r.dayBucket === 'next' ? 'اليوم الجديد' : 'اليوم الحالي'}</div>
+                    </div>
+
+                    <div class="flex items-center gap-1.5 flex-wrap">
+                      <span class="text-sm font-extrabold ${isEx ? 'text-amber-300' : 'text-white'} ml-1">${fmt(r.amount)}</span>
+                      ${isRecv ? `
+                        <button type="button" onclick="window.toggleLineExcess('${r.id}')"
+                          class="${isEx ? 'bg-amber-500 text-slate-950 font-black' : 'bg-amber-500/20 hover:bg-amber-500/35 text-amber-300 border border-amber-500/40 font-extrabold'} px-3 py-1.5 rounded-lg text-xs cursor-pointer transition">
+                          ${isEx ? '✓ زيادة (إلغاء)' : 'زيادة'}
+                        </button>
+                      ` : ''}
+                      <button type="button" onclick="window.openEditTx('line', '${r.id}')" class="bg-slate-800 hover:bg-slate-700 text-sky-300 border border-slate-700 px-2.5 py-1.5 rounded-lg text-[11px] font-bold">تعديل</button>
+                      <button type="button" onclick="window.openDeleteTx('line', '${r.id}')" class="bg-rose-500/20 hover:bg-rose-500/35 text-rose-300 px-2.5 py-1.5 rounded-lg text-[11px] font-bold">حذف</button>
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
           `;
+        } else if (tab === 'excess') {
+          const excessRows = activeLogs.lines.filter((r) =>
+            r && r.type === 'recv' && Boolean(r.isExcess) &&
+            matchItem(`${r.deviceName} ${r.simLabel} ${r.simPhone} ${r.amount}`, r.dateStr)
+          );
+          const totalEx = excessRows.reduce((s, r) => s + parseNum(r.amount), 0);
+          titleEl.textContent = 'الزيادات (حوالات مستلمة خارج الحسبة لحين الإسكرين)';
+          metaEl.textContent = `عدد الحوالات المعلّقة: ${excessRows.length}`;
+          badgeEl.textContent = `إجمالي الزيادات: ${fmt(totalEx)} ج.م`;
+
+          // Group by line (simId || simPhone || simLabel) preserving order of appearance
+          const groupsMap = new Map();
+          excessRows.forEach((r) => {
+            const key = r.simId || `${r.simPhone || ''}_${r.simLabel || ''}`;
+            if (!groupsMap.has(key)) {
+              groupsMap.set(key, {
+                key,
+                simLabel: r.simLabel || 'خط',
+                simPhone: r.simPhone || '',
+                deviceName: r.deviceName || '',
+                items: []
+              });
+            }
+            groupsMap.get(key).items.push(r);
+          });
+
+          const groups = Array.from(groupsMap.values());
+          wrapper.innerHTML = summaryBlockHtml + (groups.length === 0
+            ? `<div class="py-6 text-center text-xs text-slate-400">لا توجد حوالات معلّمة كـ «زيادة» حالياً. علّم أي استلام من تبويب «حركات الخطوط» بزر «زيادة».</div>`
+            : `<div class="space-y-3">${groups.map((grp) => {
+                const grpSum = grp.items.reduce((a, b) => a + parseNum(b.amount), 0);
+                return `
+                  <div class="bg-slate-900/90 border border-amber-500/35 rounded-xl p-3 space-y-2">
+                    <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2">
+                      <div class="flex flex-wrap items-center gap-1.5">
+                        <span class="text-sm font-extrabold text-amber-300">📱 ${grp.simLabel}</span>
+                        <span class="text-xs font-bold text-slate-300">${grp.simPhone}</span>
+                        ${grp.deviceName ? `<span class="text-[11px] text-slate-400">(${grp.deviceName})</span>` : ''}
+                      </div>
+                      <div class="text-xs font-extrabold text-amber-300 bg-amber-500/15 border border-amber-500/30 px-2.5 py-1 rounded-lg">
+                        مجموع الخط: ${fmt(grpSum)} ج.م
+                      </div>
+                    </div>
+
+                    <div class="divide-y divide-slate-800/80">
+                      ${grp.items.map((item) => `
+                        <div class="py-2 flex items-center justify-between gap-2 text-xs">
+                          <div>
+                            <span class="font-extrabold text-white text-sm">${fmt(item.amount)} ج.م</span>
+                            <span class="text-[11px] text-slate-400 mr-2">${item.fullTime}</span>
+                          </div>
+                          <button type="button" onclick="window.toggleLineExcess('${item.id}')"
+                            class="bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold px-3 py-1 rounded-lg text-[11px] cursor-pointer">
+                            وصل / إدخال للحسبة
+                          </button>
+                        </div>
+                      `).join('')}
+                    </div>
+                  </div>
+                `;
+              }).join('')}</div>`
+          );
         } else if (tab === 'egp') {
           const rows = activeLogs.egp.filter((r) =>
             matchItem(`${r.clientName} ${r.amount} ${r.note || ''} ${r.side}`, r.dateStr)
@@ -4739,7 +4861,8 @@
           badgeEl.textContent = `صافي الحركات: ${fmt(sumDelta, 2)} USDT`;
 
           const kindLabel = {
-            egp_send: 'إرسال مصري',
+            egp_send: 'إرسال فودافون',
+            insta_send: 'إرسال إنستا',
             egp_recv: 'استقبال مصري',
             free_send: 'إرسال USDT حر',
             free_recv: 'استقبال USDT حر',
@@ -4761,7 +4884,7 @@
               </thead>
               <tbody>
                 ${rows.length === 0 ? `<tr><td colspan="6" class="py-5 text-center text-slate-400">لا توجد معاملات USDT</td></tr>` : rows.map((r) => {
-                  const isEgpOp = r.kind === 'egp_send' || r.kind === 'egp_recv';
+                  const isEgpOp = r.kind === 'egp_send' || r.kind === 'insta_send' || r.kind === 'egp_recv';
                   const isBoxOrPlat = r.kind === 'platform_update' || r.kind === 'quick_box_update';
                   const absUsdt = Math.abs(parseNum(r.usdtDelta));
                   let calcDetails = '';
