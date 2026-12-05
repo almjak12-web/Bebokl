@@ -3520,12 +3520,19 @@
           list = [...activeBase];
         }
 
-        // Sort: When searching, best matches rise right to the top; otherwise sort from smallest monthly limit to largest monthly limit (pinned only shows in 'pinned' filter)
+        // Sort: When searching, best matches rise right to the top;
+        // when 'send_ready' (جاهز للإرسال) is selected without search, sort by highest balance first (من الأعلى للأوطى);
+        // otherwise sort from smallest monthly limit to largest monthly limit.
         list.sort((a, b) => {
           if (query) {
             const scA = getMatchScoreForSim(a);
             const scB = getMatchScoreForSim(b);
             if (scB !== scA) return scB - scA;
+          }
+
+          if (!query && activeSimFilterMode === 'send_ready') {
+            const balDiff = parseNum(b.balance) - parseNum(a.balance);
+            if (balDiff !== 0) return balDiff;
           }
 
           const limDiff = getSimTotalMonthlyLimit(a) - getSimTotalMonthlyLimit(b);
