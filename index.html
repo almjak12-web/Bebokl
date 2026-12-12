@@ -240,6 +240,12 @@
         <span id="drawerActiveCount" class="bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-xs px-2 py-0.5 rounded-full">0</span>
       </button>
 
+      <button type="button" data-nav="tagged_sims" onclick="window.navigateTo('tagged_sims')"
+        class="nav-btn w-full text-right px-3.5 py-2.5 rounded-xl text-sm font-bold flex items-center justify-between hover:bg-slate-800/80 transition">
+        <span>🎨 الخطوط المعلّمة</span>
+        <span id="drawerTaggedCount" class="bg-amber-500/20 text-amber-300 border border-amber-500/30 text-xs px-2 py-0.5 rounded-full">0</span>
+      </button>
+
       <button type="button" data-nav="egp" onclick="window.navigateTo('egp')"
         class="nav-btn w-full text-right px-3.5 py-2.5 rounded-xl text-sm font-bold flex items-center justify-between hover:bg-slate-800/80 transition">
         <span>💵 المعاملات والأرصدة (مصري)</span>
@@ -581,6 +587,54 @@
             </div>
           </form>
         </div>
+
+        <!-- Losses Box (Informational, Deducted from Capital without Reducing Profit) -->
+        <div class="soft-box p-3.5 mt-3 border border-rose-500/35 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div class="text-sm font-extrabold text-rose-300">📉 الخسائر (إرشادية - تُخصم من رأس المال ولا تؤثر على الربح)</div>
+              <div class="text-[11px] text-slate-400">
+                لرصد أي فلوس راحت على خط أو أكلها حد؛ تُخصم من صافي رأس المال لبيان المتبقي الفعلي دون أن تُحتسب خصماً من الربح.
+              </div>
+            </div>
+            <div class="flex flex-wrap items-center gap-2 text-xs font-extrabold">
+              <span class="text-rose-300 bg-rose-500/10 border border-rose-500/25 px-2.5 py-1 rounded-xl">
+                حالية: <span id="dashLossCurrentDisplay">0.00</span> ج.م
+              </span>
+              <span class="text-sky-300 bg-sky-500/10 border border-sky-500/25 px-2.5 py-1 rounded-xl">
+                شهرية: <span id="dashLossMonthlyDisplay">0.00</span> ج.م
+              </span>
+              <span class="text-purple-300 bg-purple-500/10 border border-purple-500/25 px-2.5 py-1 rounded-xl">
+                إجمالي: <span id="dashLossTotalDisplay">0.00</span> ج.م
+              </span>
+            </div>
+          </div>
+
+          <form onsubmit="window.saveLossOutflow(event)" class="space-y-2.5">
+            <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+              <div class="sm:col-span-6">
+                <input id="lossNameInput" type="text" placeholder="البيان / السبب (مثال: خط اتقفل وعليه رصيد أو مبلغ مفقود)..."
+                  class="w-full px-3 py-2 text-xs font-bold text-slate-200" />
+              </div>
+              <div class="sm:col-span-6">
+                <input id="lossAmountInput" type="text" inputmode="decimal" enterkeyhint="done"
+                  placeholder="مبلغ الخسارة (ج.م)..."
+                  class="w-full px-3 py-2 text-xs font-bold text-rose-300" />
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-end gap-2">
+              <button type="submit"
+                class="bg-rose-600 hover:bg-rose-500 text-white font-extrabold px-4 py-2 rounded-xl text-xs shadow cursor-pointer">
+                حفظ الخسارة
+              </button>
+              <button type="button" onclick="window.clearLossOutflow()"
+                class="bg-slate-700 hover:bg-slate-600 text-white font-bold px-3 py-2 rounded-xl text-xs cursor-pointer">
+                تصفير الخانة
+              </button>
+            </div>
+          </form>
+        </div>
       </div>
     </section>
 
@@ -682,6 +736,20 @@
         </div>
 
         <div id="activeSimsContainer" class="space-y-3"></div>
+      </div>
+    </section>
+
+    <!-- 3B. TAGGED LINES PAGE -->
+    <section id="page-tagged_sims" class="page-section hidden space-y-4">
+      <div class="glass-card p-4 space-y-3.5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-lg font-extrabold text-white">الخطوط المعلّمة بالألوان</h2>
+            <p class="text-xs text-slate-400">صفحة مستقلة تضم الخطوط التي اخترت لها علامة لونية لتمييز أصحابها بسهولة</p>
+          </div>
+          <div id="taggedColorFiltersBar" class="flex flex-wrap items-center gap-1.5"></div>
+        </div>
+        <div id="taggedSimsContainer" class="space-y-3"></div>
       </div>
     </section>
 
@@ -1695,6 +1763,9 @@
           capitalOutflow: { name: '', amount: 0 },
           monthlyCapitalOutflow: 0,
           totalCapitalOutflow: 0,
+          lossOutflow: { name: '', amount: 0 },
+          monthlyLossOutflow: 0,
+          totalLossOutflow: 0,
           dailyProfit: 0,
           monthlyProfit: 0,
           totalProfit: 0,
@@ -1794,6 +1865,13 @@
         };
         merged.monthlyCapitalOutflow = Math.max(0, parseNum(merged.monthlyCapitalOutflow ?? 0));
         merged.totalCapitalOutflow = Math.max(0, parseNum(merged.totalCapitalOutflow ?? 0));
+        const rawLoss = (merged.lossOutflow && typeof merged.lossOutflow === 'object') ? merged.lossOutflow : {};
+        merged.lossOutflow = {
+          name: (rawLoss.name || '').trim(),
+          amount: Math.max(0, parseNum(rawLoss.amount ?? 0))
+        };
+        merged.monthlyLossOutflow = Math.max(0, parseNum(merged.monthlyLossOutflow ?? 0));
+        merged.totalLossOutflow = Math.max(0, parseNum(merged.totalLossOutflow ?? 0));
         merged.usdtBatches = Array.isArray(merged.usdtBatches)
           ? merged.usdtBatches.map((b) => ({
               id: b.id || uid('ubatch'),
@@ -2064,6 +2142,9 @@
           capitalOutflow: JSON.parse(JSON.stringify(state.capitalOutflow || { name: '', amount: 0 })),
           monthlyCapitalOutflow: state.monthlyCapitalOutflow,
           totalCapitalOutflow: state.totalCapitalOutflow,
+          lossOutflow: JSON.parse(JSON.stringify(state.lossOutflow || { name: '', amount: 0 })),
+          monthlyLossOutflow: state.monthlyLossOutflow,
+          totalLossOutflow: state.totalLossOutflow,
           dailyProfit: state.dailyProfit,
           monthlyProfit: state.monthlyProfit,
           totalProfit: state.totalProfit,
@@ -2160,6 +2241,7 @@
         dashboard: 'الرئيسية (الربح والاعتماد)',
         devices: 'الأجهزة والخطوط (الإدخال)',
         active_sims: 'الخطوط النشطة ومتابعة الليمت',
+        tagged_sims: 'الخطوط المعلّمة',
         egp: 'المعاملات والأرصدة (مصري)',
         usdt: 'شغل الـ USDT والمنصات',
         management: 'الإدارة والمزامنة السحابية',
@@ -2197,6 +2279,7 @@
         renderDayModeBadge();
         renderDevicesPage();
         renderActiveSimsPage();
+        renderTaggedSimsPage();
         showToast(state.dayMode === 'current' ? 'تم التحويل إلى: اليوم الحالي' : 'تم التحويل إلى: اليوم الجديد');
       };
 
@@ -2320,7 +2403,8 @@
         const excessTotal = (Array.isArray(state.logs?.lines) ? state.logs.lines : [])
           .filter((r) => r && r.type === 'recv' && Boolean(r.isExcess))
           .reduce((sum, r) => sum + Math.max(0, parseNum(r.amount)), 0);
-        const netCapital = simCashTotal + egpNet + usdtInEgp - excessTotal;
+        const lossCurrentAmt = Math.max(0, parseNum(state.lossOutflow?.amount));
+        const netCapital = simCashTotal + egpNet + usdtInEgp - excessTotal - lossCurrentAmt;
 
         return {
           simCashTotal,
@@ -2347,7 +2431,8 @@
 
         const manExpLive = syncManualExpensesSum();
         const capOutLive = Math.max(0, parseNum(state.capitalOutflow?.amount));
-        const liveProfit = (fin.netCapital + manExpLive + capOutLive) - parseNum(state.prevNetCapital);
+        const lossLive = Math.max(0, parseNum(state.lossOutflow?.amount));
+        const liveProfit = (fin.netCapital + manExpLive + capOutLive + lossLive) - parseNum(state.prevNetCapital);
         document.getElementById('dashDailyProfit').textContent = unlocked ? fmt(liveProfit) : '••••';
         const dailySubEl = document.getElementById('dashDailyProfitSub');
         if (dailySubEl) {
@@ -2472,7 +2557,41 @@
         const capAmtInp = document.getElementById('capOutAmountInput');
         if (capNameInp && document.activeElement !== capNameInp) capNameInp.value = capObj.name || '';
         if (capAmtInp && document.activeElement !== capAmtInp) capAmtInp.value = capCurAmt ? String(capCurAmt) : '';
+
+        const lossObj = state.lossOutflow || { name: '', amount: 0 };
+        const lossCurAmt = Math.max(0, parseNum(lossObj.amount));
+        const lossCurDisp = document.getElementById('dashLossCurrentDisplay');
+        if (lossCurDisp) lossCurDisp.textContent = fmt(lossCurAmt);
+        const lossMonDisp = document.getElementById('dashLossMonthlyDisplay');
+        if (lossMonDisp) lossMonDisp.textContent = fmt(parseNum(state.monthlyLossOutflow));
+        const lossTotDisp = document.getElementById('dashLossTotalDisplay');
+        if (lossTotDisp) lossTotDisp.textContent = fmt(parseNum(state.totalLossOutflow));
+        const lossNameInp = document.getElementById('lossNameInput');
+        const lossAmtInp = document.getElementById('lossAmountInput');
+        if (lossNameInp && document.activeElement !== lossNameInp) lossNameInp.value = lossObj.name || '';
+        if (lossAmtInp && document.activeElement !== lossAmtInp) lossAmtInp.value = lossCurAmt ? String(lossCurAmt) : '';
       }
+
+      window.saveLossOutflow = function (e) {
+        e.preventDefault();
+        pushUndoStep('تعديل الخسائر');
+        const nameEl = document.getElementById('lossNameInput');
+        const amtEl = document.getElementById('lossAmountInput');
+        const noteName = (nameEl?.value || '').trim() || 'خسارة / رصيد مفقود';
+        const amount = Math.max(0, parseNum(amtEl?.value));
+        state.lossOutflow = { name: noteName, amount };
+        saveState();
+        renderDashboard();
+        showToast(`تم حفظ الخسارة: ${fmt(amount)} ج.م`);
+      };
+
+      window.clearLossOutflow = function () {
+        pushUndoStep('تصفير خانة الخسائر');
+        state.lossOutflow = { name: '', amount: 0 };
+        saveState();
+        renderDashboard();
+        showToast('تم تصفير خانة الخسائر');
+      };
 
       window.openInitialSetupModal = function () {
         const fin = computeFinancials();
@@ -2591,6 +2710,10 @@
       window.clearCapitalOutflow = function () {
         pushUndoStep('تصفير خانة الاستثمار/المشاريع');
         state.capitalOutflow = { name: '', amount: 0 };
+        if (lossOutAmt > 0) {
+          state.monthlyLossOutflow = parseNum(state.monthlyLossOutflow) + lossOutAmt;
+        }
+        state.lossOutflow = { name: '', amount: 0 };
         saveState();
         renderDashboard();
         showToast('تم تصفير خانة مسحوبات الاستثمار/المشاريع');
@@ -2697,11 +2820,12 @@
         const fin = computeFinancials();
         const manExp = syncManualExpensesSum();
         const capOutAmt = Math.max(0, parseNum(state.capitalOutflow?.amount));
+        const lossOutAmt = Math.max(0, parseNum(state.lossOutflow?.amount));
         const boxesSnapshot = (Array.isArray(state.manualExpenseBoxes) ? state.manualExpenseBoxes : []).map((b) => ({
           name: b.name,
           amount: Math.max(0, parseNum(b.amount))
         }));
-        const profit = (fin.netCapital + manExp + capOutAmt) - parseNum(state.prevNetCapital);
+        const profit = (fin.netCapital + manExp + capOutAmt + lossOutAmt) - parseNum(state.prevNetCapital);
         state.dailyProfit = profit;
         state.monthlyProfit = parseNum(state.monthlyProfit) + profit;
         state.monthlyExpenses = parseNum(state.monthlyExpenses) + manExp;
@@ -2782,12 +2906,15 @@
         const added = parseNum(state.monthlyProfit);
         const addedExpenses = parseNum(state.monthlyExpenses);
         const addedCapOut = parseNum(state.monthlyCapitalOutflow);
+        const addedLossOut = parseNum(state.monthlyLossOutflow);
         state.totalProfit = parseNum(state.totalProfit) + added;
         state.totalExpenses = parseNum(state.totalExpenses) + addedExpenses;
         state.totalCapitalOutflow = parseNum(state.totalCapitalOutflow) + addedCapOut;
+        state.totalLossOutflow = parseNum(state.totalLossOutflow) + addedLossOut;
         state.monthlyProfit = 0;
         state.monthlyExpenses = 0;
         state.monthlyCapitalOutflow = 0;
+        state.monthlyLossOutflow = 0;
 
         const stamp = nowStamp();
         state.logs.months.unshift({
@@ -3151,6 +3278,118 @@
         return 0;
       }
 
+      const SIM_COLOR_TAGS = {
+        emerald: { label: 'أخضر', dot: 'bg-emerald-400', border: 'border-emerald-400/80', badge: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40' },
+        sky:     { label: 'أزرق', dot: 'bg-sky-400', border: 'border-sky-400/80', badge: 'bg-sky-500/20 text-sky-300 border-sky-500/40' },
+        amber:   { label: 'أصفر', dot: 'bg-amber-400', border: 'border-amber-400/80', badge: 'bg-amber-500/20 text-amber-300 border-amber-500/40' },
+        violet:  { label: 'بنفسجي', dot: 'bg-violet-400', border: 'border-violet-400/80', badge: 'bg-violet-500/20 text-violet-300 border-violet-500/40' },
+        rose:    { label: 'أحمر', dot: 'bg-rose-400', border: 'border-rose-400/80', badge: 'bg-rose-500/20 text-rose-300 border-rose-500/40' }
+      };
+
+      let taggedFilterColor = 'all';
+
+      function getSimColorMeta(sim) {
+        const key = sim && sim.colorTag;
+        return key && SIM_COLOR_TAGS[key] ? { key, ...SIM_COLOR_TAGS[key] } : null;
+      }
+
+      window.setSimColorTag = function (simId, colorKey) {
+        const sim = state.sims.find((s) => s.id === simId);
+        if (!sim) return;
+        const normalized = (colorKey && SIM_COLOR_TAGS[colorKey]) ? colorKey : '';
+        pushUndoStep(normalized ? `تعليم ${sim.label} بلون` : `إزالة لون ${sim.label}`);
+        sim.colorTag = normalized;
+        saveState();
+        renderDevicesPage();
+        renderActiveSimsPage();
+        renderTaggedSimsPage();
+        showToast(normalized ? `تم تعليم (${sim.label}) باللون ${SIM_COLOR_TAGS[normalized].label}` : `تمت إزالة العلامة عن (${sim.label})`);
+      };
+
+      window.setTaggedColorFilter = function (colorKey) {
+        taggedFilterColor = colorKey || 'all';
+        renderTaggedSimsPage();
+      };
+
+      function buildSimColorPickerHtml(sim) {
+        const cur = sim.colorTag || '';
+        const pills = Object.entries(SIM_COLOR_TAGS).map(([k, meta]) => {
+          const active = cur === k;
+          return `<button type="button" title="${meta.label}" onclick="window.setSimColorTag('${sim.id}', '${k}')"
+            class="w-5 h-5 rounded-full ${meta.dot} ${active ? 'ring-2 ring-white scale-110' : 'opacity-65 hover:opacity-100'} transition cursor-pointer"></button>`;
+        }).join('');
+        return `<div class="flex items-center gap-1 bg-slate-800/90 border border-slate-700/80 px-2 py-1 rounded-lg">
+          <span class="text-[10px] text-slate-400 font-bold ml-0.5">لون:</span>
+          ${pills}
+          ${cur ? `<button type="button" title="إزالة اللون" onclick="window.setSimColorTag('${sim.id}', '')" class="text-[10px] text-rose-300 hover:text-rose-200 font-bold mr-1 cursor-pointer">✕</button>` : ''}
+        </div>`;
+      }
+
+      function renderTaggedSimsPage() {
+        const container = document.getElementById('taggedSimsContainer');
+        const filterBar = document.getElementById('taggedColorFiltersBar');
+        const badge = document.getElementById('drawerTaggedCount');
+
+        const allTagged = state.sims.filter((s) => Boolean(getSimColorMeta(s)));
+        if (badge) badge.textContent = String(allTagged.length);
+
+        if (filterBar) {
+          const btns = [
+            `<button type="button" onclick="window.setTaggedColorFilter('all')" class="px-2.5 py-1 rounded-lg text-xs font-extrabold cursor-pointer ${taggedFilterColor === 'all' ? 'bg-amber-500 text-slate-950' : 'bg-slate-800 text-slate-300 border border-slate-700'}">الكل (${allTagged.length})</button>`
+          ];
+          Object.entries(SIM_COLOR_TAGS).forEach(([k, meta]) => {
+            const cnt = allTagged.filter((s) => s.colorTag === k).length;
+            btns.push(`<button type="button" onclick="window.setTaggedColorFilter('${k}')" class="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-extrabold cursor-pointer ${taggedFilterColor === k ? 'bg-slate-700 text-white ring-1 ring-white/50' : 'bg-slate-800/80 text-slate-300 border border-slate-700'}"><span class="w-2.5 h-2.5 rounded-full ${meta.dot}"></span><span>${meta.label} (${cnt})</span></button>`);
+          });
+          filterBar.innerHTML = btns.join('');
+        }
+
+        if (!container) return;
+        const list = taggedFilterColor === 'all'
+          ? allTagged
+          : allTagged.filter((s) => s.colorTag === taggedFilterColor);
+
+        if (list.length === 0) {
+          container.innerHTML = `<div class="soft-box p-6 text-center text-xs text-slate-400">لا توجد خطوط معلّمة بلون حتى الآن. اختر لوناً لأي خط من صفحة «الأجهزة والخطوط» ليظهر هنا.</div>`;
+          return;
+        }
+
+        container.innerHTML = list.map((sim) => {
+          const dev = state.devices.find((d) => d.id === sim.deviceId);
+          const meta = getSimColorMeta(sim);
+          const remDailyRecv = getSimRemainingDailyRecv(sim, state.dayMode);
+          const remMonthlyRecv = getSimRemainingMonthlyRecv(sim);
+          const remDailySend = getSimRemainingDailySend(sim, state.dayMode);
+          const remMonthlySend = getSimRemainingMonthlySend(sim);
+          return `
+            <div class="soft-box p-3.5 space-y-2.5 border-2 ${meta ? meta.border : 'border-slate-700/70'}">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  ${meta ? `<span class="text-[11px] px-2 py-0.5 rounded-full border font-extrabold ${meta.badge}">● ${meta.label}</span>` : ''}
+                  <span class="text-xs bg-slate-800 text-sky-300 px-2 py-0.5 rounded-lg font-bold">📱 ${dev ? dev.name : 'جهاز'}</span>
+                  <span class="text-sm font-extrabold text-white">${sim.label}</span>
+                  <span class="text-xs font-bold text-amber-300">${sim.phone}</span>
+                  <span class="text-xs font-extrabold text-emerald-400">[الرصيد: ${fmt(sim.balance)} ج.م]</span>
+                </div>
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  ${buildSimColorPickerHtml(sim)}
+                  <button type="button" onclick="window.copySimPhoneOnly('${sim.phone}')"
+                    class="bg-slate-700 hover:bg-slate-600 text-white font-bold px-2.5 py-1.5 rounded-lg text-xs">
+                    نسخ الرقم
+                  </button>
+                </div>
+              </div>
+              <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+                <div class="bg-slate-900/80 p-2 rounded-lg"><div class="text-slate-400">متبقي استلام اليوم</div><div class="font-extrabold text-emerald-300">${fmt(remDailyRecv)}</div></div>
+                <div class="bg-slate-900/80 p-2 rounded-lg"><div class="text-slate-400">متبقي استلام الشهر</div><div class="font-extrabold text-sky-300">${fmt(remMonthlyRecv)}</div></div>
+                <div class="bg-slate-900/80 p-2 rounded-lg"><div class="text-slate-400">متبقي إرسال اليوم</div><div class="font-extrabold text-rose-300">${fmt(remDailySend)}</div></div>
+                <div class="bg-slate-900/80 p-2 rounded-lg"><div class="text-slate-400">متبقي إرسال الشهر</div><div class="font-extrabold text-amber-300">${fmt(remMonthlySend)}</div></div>
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+
       function renderDevicesPage() {
         const container = document.getElementById('devicesListContainer');
         if (!container) return;
@@ -3245,11 +3484,15 @@
                     const remDailySend = getSimRemainingDailySend(sim, state.dayMode);
                     const remMonthlySend = getSimRemainingMonthlySend(sim);
                     const simMatched = Boolean(query && !devNameMatch && sIdx === 0);
-                    const simHighlight = simMatched ? 'border-2 border-amber-400/80 ring-1 ring-amber-400/30' : 'border border-slate-700/70';
+                    const colorMeta = getSimColorMeta(sim);
+                    const simHighlight = simMatched
+                      ? 'border-2 border-amber-400/80 ring-1 ring-amber-400/30'
+                      : (colorMeta ? `border-2 ${colorMeta.border}` : 'border border-slate-700/70');
                     return `
                       <div class="bg-slate-900/80 ${simHighlight} rounded-xl p-3 space-y-2.5">
                         <div class="flex flex-wrap items-center justify-between gap-2">
                           <div class="flex flex-wrap items-center gap-1.5">
+                            ${colorMeta ? `<span class="text-[10px] px-2 py-0.5 rounded-full border font-extrabold ${colorMeta.badge}">● ${colorMeta.label}</span>` : ''}
                             <span class="text-sm font-extrabold text-white">${sim.label}</span>
                             <span class="text-xs text-amber-300 font-bold mr-1">${sim.phone}</span>
                             <button type="button" onclick="window.copySimPhoneOnly('${sim.phone}')"
@@ -3259,7 +3502,8 @@
                             ${simMatched ? `<span class="bg-amber-400 text-slate-950 text-[10px] font-black px-2 py-0.5 rounded-full mr-1">مطابق</span>` : ''}
                             ${sim.closedForMonth ? `<span class="text-[11px] bg-rose-500/20 text-rose-300 px-2 py-0.5 rounded mr-1">مقفول للشهر</span>` : ''}
                           </div>
-                          <div class="flex items-center gap-1.5">
+                          <div class="flex items-center gap-1.5 flex-wrap">
+                            ${buildSimColorPickerHtml(sim)}
                             <span class="text-xs font-bold text-emerald-400 ml-1">الرصيد: ${fmt(sim.balance)} ج.م</span>
                             <button type="button" onclick="window.openEditSimModal('${sim.id}')"
                               class="bg-amber-500/20 hover:bg-amber-500/35 text-amber-300 border border-amber-500/30 font-bold px-2 py-1 rounded-lg text-[11px]">
