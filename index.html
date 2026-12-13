@@ -2403,8 +2403,7 @@
         const excessTotal = (Array.isArray(state.logs?.lines) ? state.logs.lines : [])
           .filter((r) => r && r.type === 'recv' && Boolean(r.isExcess))
           .reduce((sum, r) => sum + Math.max(0, parseNum(r.amount)), 0);
-        const lossCurrentAmt = Math.max(0, parseNum(state.lossOutflow?.amount));
-        const netCapital = simCashTotal + egpNet + usdtInEgp - excessTotal - lossCurrentAmt;
+        const netCapital = simCashTotal + egpNet + usdtInEgp - excessTotal;
 
         return {
           simCashTotal,
@@ -2710,10 +2709,6 @@
       window.clearCapitalOutflow = function () {
         pushUndoStep('تصفير خانة الاستثمار/المشاريع');
         state.capitalOutflow = { name: '', amount: 0 };
-        if (lossOutAmt > 0) {
-          state.monthlyLossOutflow = parseNum(state.monthlyLossOutflow) + lossOutAmt;
-        }
-        state.lossOutflow = { name: '', amount: 0 };
         saveState();
         renderDashboard();
         showToast('تم تصفير خانة مسحوبات الاستثمار/المشاريع');
