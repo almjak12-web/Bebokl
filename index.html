@@ -623,7 +623,12 @@
               </div>
             </div>
 
-            <div class="flex flex-wrap items-center justify-end gap-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <button type="button" onclick="window.navigateTo('archive'); window.setArchiveTab('losses');"
+                class="bg-slate-800 hover:bg-slate-700 border border-slate-600 text-rose-300 font-bold px-3 py-2 rounded-xl text-xs cursor-pointer">
+                🗂️ عرض سجل الخسائر الشهري والإجمالي
+              </button>
+              <div class="flex items-center gap-2">
               <button type="submit"
                 class="bg-rose-600 hover:bg-rose-500 text-white font-extrabold px-4 py-2 rounded-xl text-xs shadow cursor-pointer">
                 حفظ الخسارة
@@ -632,6 +637,7 @@
                 class="bg-slate-700 hover:bg-slate-600 text-white font-bold px-3 py-2 rounded-xl text-xs cursor-pointer">
                 تصفير الخانة
               </button>
+              </div>
             </div>
           </form>
         </div>
@@ -1121,6 +1127,10 @@
           <button type="button" data-archtab="expenses" onclick="window.setArchiveTab('expenses')"
             class="arch-tab px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-800 text-slate-300">
             سجل المصاريف
+          </button>
+          <button type="button" data-archtab="losses" onclick="window.setArchiveTab('losses')"
+            class="arch-tab px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-800 text-slate-300">
+            سجل الخسائر
           </button>
           <button type="button" data-archtab="cap_outflows" onclick="window.setArchiveTab('cap_outflows')"
             class="arch-tab px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-800 text-slate-300">
@@ -1799,7 +1809,8 @@
             approvals: [],
             months: [],
             expenses: [],
-            cap_outflows: []
+            cap_outflows: [],
+            losses: []
           }
         };
       }
@@ -1845,6 +1856,7 @@
         merged.logs.months = Array.isArray(merged.logs.months) ? merged.logs.months : [];
         merged.logs.expenses = Array.isArray(merged.logs.expenses) ? merged.logs.expenses : [];
         merged.logs.cap_outflows = Array.isArray(merged.logs.cap_outflows) ? merged.logs.cap_outflows : [];
+        merged.logs.losses = Array.isArray(merged.logs.losses) ? merged.logs.losses : [];
         const rawBoxes = Array.isArray(merged.manualExpenseBoxes) ? merged.manualExpenseBoxes : [];
         const defaultNames = ['خانة مصاريف 1', 'خانة مصاريف 2', 'خانة مصاريف 3'];
         merged.manualExpenseBoxes = [0, 1, 2].map((i) => {
@@ -1897,6 +1909,7 @@
           nextDaySend: s.nextDaySend ?? 0,
           monthlySend: s.monthlySend ?? 0,
           monthlyOpeningCarry: s.monthlyOpeningCarry ?? 0,
+          colorTag: ['emerald', 'sky', 'amber', 'violet', 'rose'].includes(s.colorTag) ? s.colorTag : '',
           ...s
         }));
         const earliestLogMs = (() => {
@@ -2432,11 +2445,14 @@
         const capOutLive = Math.max(0, parseNum(state.capitalOutflow?.amount));
         const lossLive = Math.max(0, parseNum(state.lossOutflow?.amount));
         const liveProfit = (fin.netCapital + manExpLive + capOutLive + lossLive) - parseNum(state.prevNetCapital);
-        document.getElementById('dashDailyProfit').textContent = unlocked ? fmt(liveProfit) : '••••';
+        const shownDailyProfit = state.justApproved ? 0 : liveProfit;
+        document.getElementById('dashDailyProfit').textContent = unlocked ? fmt(shownDailyProfit) : '••••';
         const dailySubEl = document.getElementById('dashDailyProfitSub');
         if (dailySubEl) {
           dailySubEl.textContent = unlocked
-            ? `آخر اعتماد مسجل: ${fmt(state.dailyProfit)} • يُرحّل عند "اعتماد"`
+            ? (state.justApproved
+                ? `تم الاعتماد وترحيل (${fmt(state.dailyProfit)}) للشهر • جاهز لحركات جديدة`
+                : `مباشر الآن • آخر اعتماد: ${fmt(state.dailyProfit)}`)
             : 'مباشر الآن • يُرحّل عند "اعتماد"';
         }
         document.getElementById('dashMonthlyProfit').textContent = unlocked ? fmt(state.monthlyProfit) : '••••';
@@ -2573,6 +2589,7 @@
 
       window.saveLossOutflow = function (e) {
         e.preventDefault();
+        state.justApproved = false;
         pushUndoStep('تعديل الخسائر');
         const nameEl = document.getElementById('lossNameInput');
         const amtEl = document.getElementById('lossAmountInput');
@@ -2661,6 +2678,7 @@
 
       window.saveManualExpenses = function (e) {
         e.preventDefault();
+        state.justApproved = false;
         pushUndoStep('تعديل المصاريف اليدوية');
         const defaults = ['خانة مصاريف 1', 'خانة مصاريف 2', 'خانة مصاريف 3'];
         if (!Array.isArray(state.manualExpenseBoxes) || state.manualExpenseBoxes.length < 3) {
@@ -2695,6 +2713,7 @@
 
       window.saveCapitalOutflow = function (e) {
         e.preventDefault();
+        state.justApproved = false;
         pushUndoStep('تعديل مسحوبات الاستثمار/المشاريع');
         const nameEl = document.getElementById('capOutNameInput');
         const amtEl = document.getElementById('capOutAmountInput');
@@ -2872,6 +2891,22 @@
         }
         state.capitalOutflow = { name: '', amount: 0 };
 
+        const lossOutName = (state.lossOutflow?.name || '').trim() || 'خسارة / رصيد مفقود';
+        if (!Array.isArray(state.logs.losses)) state.logs.losses = [];
+        if (lossOutAmt > 0) {
+          state.monthlyLossOutflow = parseNum(state.monthlyLossOutflow) + lossOutAmt;
+          state.logs.losses.unshift({
+            id: uid('loss'),
+            name: lossOutName,
+            amount: lossOutAmt,
+            monthlyAfter: state.monthlyLossOutflow,
+            totalAfter: state.totalLossOutflow,
+            dateStr: stamp.dateStr,
+            fullTime: stamp.full
+          });
+        }
+        state.lossOutflow = { name: '', amount: 0 };
+
         state.usdtPrevAvgRate = fin.rate;
         state.usdtApprovedQty = Math.max(0, fin.usdtTotalNet);
         state.usdtApprovedRate = fin.rate;
@@ -2885,15 +2920,17 @@
           newNet: fin.netCapital,
           profit,
           manualExpenses: manExp,
+          lossOutflow: lossOutAmt,
           usdtRate: fin.rate,
           usdtQty: fin.usdtTotalNet,
           dateStr: stamp.dateStr,
           fullTime: stamp.full
         });
 
+        state.justApproved = true;
         saveState();
         renderAll();
-        showToast('تم الاعتماد وتحديث الأرباح');
+        showToast('تم الاعتماد وترحيل الربح الشهري وتصفير الربح الحالي');
       };
 
       window.closeMonthProfit = function () {
@@ -3150,6 +3187,7 @@
 
         const sim = state.sims.find((s) => s.id === simId);
         if (!sim) return;
+        state.justApproved = false;
         pushUndoStep(txType === 'recv' ? `استلام على ${sim.label}` : `إرسال من ${sim.label}`);
         const dev = state.devices.find((d) => d.id === sim.deviceId);
         const bucket = state.dayMode;
@@ -3325,7 +3363,7 @@
         const filterBar = document.getElementById('taggedColorFiltersBar');
         const badge = document.getElementById('drawerTaggedCount');
 
-        const allTagged = state.sims.filter((s) => Boolean(getSimColorMeta(s)));
+        const allTagged = (Array.isArray(state.sims) ? state.sims : []).filter((s) => Boolean(getSimColorMeta(s)));
         if (badge) badge.textContent = String(allTagged.length);
 
         if (filterBar) {
@@ -3997,6 +4035,7 @@
         if (e) e.preventDefault();
         const client = state.egpClients.find((c) => c.id === clientId);
         if (!client) return;
+        state.justApproved = false;
         pushUndoStep(`تحديث رصيد ${client.name}`);
         const input = document.getElementById(`egpBoxInput_${clientId}`);
         const sideSel = document.getElementById(`egpBoxSide_${clientId}`);
@@ -4129,6 +4168,7 @@
         const val = parseNum(input.value);
         const plat = state.usdtPlatforms.find((p) => p.id === platId);
         if (!plat) return;
+        state.justApproved = false;
         pushUndoStep(`تحديث منصة ${plat.name}`);
         const oldBal = parseNum(plat.balance);
         plat.balance = val;
@@ -4239,6 +4279,7 @@
         if (e) e.preventDefault();
         const box = (state.usdtQuickBoxes || []).find((b) => b.id === boxId);
         if (!box) return;
+        state.justApproved = false;
         pushUndoStep(`تحديث ${box.name}`);
         const input = document.getElementById(`uqbInput_${boxId}`);
         const sideSel = document.getElementById(`uqbSide_${boxId}`);
@@ -4354,6 +4395,7 @@
         e.preventDefault();
         const client = state.usdtClients.find((c) => c.id === clientId);
         if (!client) return;
+        state.justApproved = false;
         pushUndoStep(`حركة USDT لـ ${client.name}`);
 
         const inputId = `usdtInput_${kind}_${clientId}`;
@@ -5258,6 +5300,33 @@
                     <td class="py-2 px-2 whitespace-nowrap">${r.fullTime}</td>
                     <td class="py-2 px-2 font-bold">${r.name || 'استثمار / مشروع خارجي'}</td>
                     <td class="py-2 px-2 font-extrabold text-indigo-300">${fmt(r.amount)} ج.م</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          `;
+        } else if (tab === 'losses') {
+          const lossList = Array.isArray(activeLogs.losses) ? activeLogs.losses : [];
+          const rows = lossList.filter((r) => matchItem(`${r.name || ''} ${r.amount}`, r.dateStr));
+          titleEl.textContent = 'سجل الخسائر (الشهري والإجمالي)';
+          metaEl.textContent = `خسائر الشهر الحالي: ${fmt(state.monthlyLossOutflow)} ج.م | الإجمالي التراكمي: ${fmt(state.totalLossOutflow)} ج.م`;
+          badgeEl.textContent = `الشهر: ${fmt(state.monthlyLossOutflow)} | الإجمالي: ${fmt(state.totalLossOutflow)}`;
+
+          wrapper.innerHTML = summaryBlockHtml + `
+            <table class="w-full text-xs text-right border-collapse">
+              <thead>
+                <tr class="border-b border-slate-700 text-slate-400">
+                  <th class="py-2 px-2">الوقت</th>
+                  <th class="py-2 px-2">البيان / السبب</th>
+                  <th class="py-2 px-2">المبلغ</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${rows.length === 0 ? `<tr><td colspan="3" class="py-5 text-center text-slate-400">لا توجد خسائر مسجلة في السجل بعد</td></tr>` : rows.map((r) => `
+                  <tr class="border-b border-slate-800/80">
+                    <td class="py-2 px-2 whitespace-nowrap">${r.fullTime}</td>
+                    <td class="py-2 px-2 font-bold">${r.name || 'خسارة / رصيد مفقود'}</td>
+                    <td class="py-2 px-2 font-extrabold text-rose-300">${fmt(r.amount)} ج.م</td>
                   </tr>
                 `).join('')}
               </tbody>
