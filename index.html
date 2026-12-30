@@ -207,6 +207,27 @@
     </div>
   </header>
 
+  <!-- Clear System Health / Save / Sync Alert Banner -->
+  <div id="systemHealthBanner" class="hidden max-w-5xl mx-auto px-3 pt-2.5 no-print">
+    <div id="systemHealthBannerBox" class="rounded-2xl border px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs font-extrabold shadow-lg">
+      <div id="systemHealthBannerMsg" class="flex-1 leading-relaxed"></div>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button type="button" onclick="window.regrantFolderAccess()"
+          class="bg-emerald-600 hover:bg-emerald-500 text-white px-2.5 py-1 rounded-lg text-[11px] font-black cursor-pointer">
+          📁 إعادة ربط الفولدر
+        </button>
+        <button type="button" onclick="window.exportBackupJson()"
+          class="bg-slate-900/90 hover:bg-slate-950 text-white border border-white/25 px-2.5 py-1 rounded-lg text-[11px] font-black cursor-pointer">
+          ⬇ حفظ JSON الآن
+        </button>
+        <button type="button" onclick="window.dismissSystemHealthAlert()"
+          class="bg-black/25 hover:bg-black/40 text-white px-2 py-1 rounded-lg text-[11px] font-black cursor-pointer">
+          ✕
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- Drawer Backdrop -->
   <div id="drawerBackdrop" onclick="window.toggleDrawer(false)"></div>
 
@@ -1007,6 +1028,39 @@
           </button>
         </div>
 
+        <!-- Direct Folder Auto-Overwrite & Daily Approval Snapshot Card -->
+        <div class="soft-box p-4 border border-emerald-500/35 bg-emerald-950/15 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div class="text-sm font-extrabold text-emerald-300">📁 حفظ تلقائي واستبدال في فولدر على الموبايل + ملف يومي بعد كل اعتماد</div>
+              <p class="text-xs text-slate-400">
+                اختر فولدر مرة واحدة: أي تعديل يحدّث ملف <code class="text-emerald-300">p2p_live.json</code> بالاستبدال فوراً، وبعد كل «اعتماد» يُحفظ ملف يومي باسم اليوم (<code class="text-sky-300">p2p_day_YYYY-MM-DD.json</code>) كسجل مرجعي.
+              </p>
+            </div>
+            <span id="folderBackupStatusBadge" class="text-xs font-extrabold px-3 py-1 rounded-full bg-slate-800 text-slate-300">
+              لم يتم اختيار فولدر
+            </span>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <div class="text-xs text-slate-300 font-bold" id="folderBackupNameText">الفولدر الحالي: غير محدد</div>
+            <div class="flex flex-wrap items-center gap-2">
+              <button type="button" onclick="window.chooseLocalBackupFolder()"
+                class="bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold px-3.5 py-2 rounded-xl text-xs cursor-pointer">
+                📂 اختيار فولدر على الموبايل
+              </button>
+              <button type="button" onclick="window.regrantFolderAccess()"
+                class="bg-sky-600 hover:bg-sky-500 text-white font-extrabold px-3 py-2 rounded-xl text-xs cursor-pointer">
+                🔓 تفعيل صلاحية الفولدر
+              </button>
+              <button type="button" onclick="window.syncFolderNowManual()"
+                class="bg-slate-700 hover:bg-slate-600 text-white font-bold px-3 py-2 rounded-xl text-xs cursor-pointer">
+                ↻ حفظ الآن
+              </button>
+            </div>
+          </div>
+        </div>
+
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div class="soft-box p-4 space-y-2.5">
             <div class="text-sm font-extrabold text-emerald-300">نسخة احتياطية (JSON)</div>
@@ -1519,6 +1573,31 @@
         <button type="submit" class="w-full bg-teal-600 hover:bg-teal-500 text-white font-extrabold py-2.5 rounded-xl text-sm">
           حفظ المنصة
         </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- 5B. Edit Platform Name Modal -->
+  <div id="editPlatformModal" class="app-modal">
+    <div class="modal-panel space-y-3">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-extrabold text-amber-300">✏️ تعديل اسم المنصة</h3>
+        <button type="button" onclick="window.closeModal('editPlatformModal')" class="text-slate-400 hover:text-white font-bold">✕</button>
+      </div>
+      <form onsubmit="window.confirmEditPlatform(event)" class="space-y-3">
+        <input type="hidden" id="editPlatformId" />
+        <div>
+          <label class="block text-xs text-slate-300 mb-1 font-bold">اسم المنصة الجديد</label>
+          <input id="editPlatformName" type="text" required class="w-full px-3 py-2 text-sm" />
+        </div>
+        <div class="flex gap-2">
+          <button type="submit" class="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold py-2.5 rounded-xl text-sm">
+            حفظ التعديل
+          </button>
+          <button type="button" onclick="window.closeModal('editPlatformModal')" class="bg-slate-700 hover:bg-slate-600 text-white font-bold px-4 py-2.5 rounded-xl text-sm">
+            إلغاء
+          </button>
+        </div>
       </form>
     </div>
   </div>
@@ -2241,13 +2320,239 @@
         showToast(`تم التراجع عن: ${last.label}`);
       };
 
+      let lastHealthIssue = null;
+      let folderHandle = null;
+      let folderWriteQueue = Promise.resolve();
+
+      function setSystemHealthAlert(level, msg) {
+        lastHealthIssue = { level, msg, at: Date.now() };
+        const wrap = document.getElementById('systemHealthBanner');
+        const box = document.getElementById('systemHealthBannerBox');
+        const txt = document.getElementById('systemHealthBannerMsg');
+        if (!wrap || !box || !txt) return;
+        wrap.classList.remove('hidden');
+        txt.textContent = msg;
+        if (level === 'err') {
+          box.className = 'rounded-2xl border border-rose-400/70 bg-rose-950/90 text-rose-100 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs font-extrabold shadow-lg';
+        } else {
+          box.className = 'rounded-2xl border border-amber-400/70 bg-amber-950/90 text-amber-100 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs font-extrabold shadow-lg';
+        }
+      }
+
+      window.dismissSystemHealthAlert = function () {
+        lastHealthIssue = null;
+        const wrap = document.getElementById('systemHealthBanner');
+        if (wrap) wrap.classList.add('hidden');
+      };
+
+      function updateFolderBackupUI(status, folderName) {
+        const badge = document.getElementById('folderBackupStatusBadge');
+        const nameEl = document.getElementById('folderBackupNameText');
+        const label = folderName || (folderHandle && folderHandle.name) || 'غير محدد';
+        if (nameEl) nameEl.textContent = `الفولدر الحالي: ${label}`;
+        if (!badge) return;
+        if (status === 'ready') {
+          badge.className = 'text-xs font-extrabold px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/35';
+          badge.textContent = 'جاهز (استبدال تلقائي ✓)';
+        } else if (status === 'permission_needed') {
+          badge.className = 'text-xs font-extrabold px-3 py-1 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/35';
+          badge.textContent = 'يحتاج تأكيد صلاحية الفولدر';
+        } else if (status === 'unsupported') {
+          badge.className = 'text-xs font-extrabold px-3 py-1 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/35';
+          badge.textContent = 'المتصفح لا يدعم الفولدر المباشر';
+        } else {
+          badge.className = 'text-xs font-extrabold px-3 py-1 rounded-full bg-slate-800 text-slate-300';
+          badge.textContent = 'لم يتم اختيار فولدر';
+        }
+      }
+
+      function openFolderDb() {
+        return new Promise((resolve, reject) => {
+          if (!window.indexedDB) {
+            reject(new Error('no_idb'));
+            return;
+          }
+          const req = indexedDB.open('p2p_folder_backup_db', 1);
+          req.onupgradeneeded = function () {
+            const db = req.result;
+            if (!db.objectStoreNames.contains('handles')) {
+              db.createObjectStore('handles');
+            }
+          };
+          req.onsuccess = function () { resolve(req.result); };
+          req.onerror = function () { reject(req.error || new Error('idb_err')); };
+        });
+      }
+
+      async function saveFolderHandleToDb(handle) {
+        try {
+          const db = await openFolderDb();
+          await new Promise((resolve, reject) => {
+            const tx = db.transaction('handles', 'readwrite');
+            tx.objectStore('handles').put(handle, 'backup_dir');
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => reject(tx.error);
+          });
+        } catch (e) {}
+      }
+
+      async function loadFolderHandleFromDb() {
+        try {
+          const db = await openFolderDb();
+          return await new Promise((resolve, reject) => {
+            const tx = db.transaction('handles', 'readonly');
+            const req = tx.objectStore('handles').get('backup_dir');
+            req.onsuccess = () => resolve(req.result || null);
+            req.onerror = () => reject(req.error);
+          });
+        } catch (e) {
+          return null;
+        }
+      }
+
+      async function ensureFolderPermission(handle, requestIfPrompt = false) {
+        if (!handle || typeof handle.queryPermission !== 'function') return false;
+        const opts = { mode: 'readwrite' };
+        let perm = await handle.queryPermission(opts);
+        if (perm === 'granted') return true;
+        if (requestIfPrompt && typeof handle.requestPermission === 'function') {
+          perm = await handle.requestPermission(opts);
+          if (perm === 'granted') return true;
+        }
+        return false;
+      }
+
+      async function writeJsonFileInFolder(handle, fileName, payloadObj, requestIfPrompt = false) {
+        if (!handle) {
+          updateFolderBackupUI('none');
+          return false;
+        }
+        const okPerm = await ensureFolderPermission(handle, requestIfPrompt);
+        if (!okPerm) {
+          updateFolderBackupUI('permission_needed', handle.name);
+          setSystemHealthAlert('warn', 'تنبيه الحفظ في الفولدر: المتصفح يحتاج إعادة تأكيد صلاحية الفولدر — اضغط «إعادة ربط الفولدر».');
+          return false;
+        }
+        const fileHandle = await handle.getFileHandle(fileName, { create: true });
+        const writable = await fileHandle.createWritable();
+        await writable.write(JSON.stringify(payloadObj, null, 2));
+        await writable.close();
+        updateFolderBackupUI('ready', handle.name);
+        return true;
+      }
+
+      function queueFolderOverwrite(stateSnapshot) {
+        if (!folderHandle) return;
+        folderWriteQueue = folderWriteQueue.then(async () => {
+          try {
+            await writeJsonFileInFolder(folderHandle, 'p2p_live.json', stateSnapshot, false);
+          } catch (err) {
+            updateFolderBackupUI('permission_needed', folderHandle.name);
+            setSystemHealthAlert('warn', 'تنبيه: تعذر الاستبدال التلقائي داخل الفولدر الآن — اضغط «إعادة ربط الفولدر» أو «حفظ JSON الآن».');
+          }
+        });
+      }
+
+      async function saveDailyApprovalJsonToFolder(stateSnapshot) {
+        const stamp = nowStamp();
+        const safeTime = stamp.timeStr.replace(/:/g, '-');
+        const dailyFileName = `p2p_day_${stamp.dateStr}_${safeTime}.json`;
+        if (folderHandle) {
+          try {
+            const ok = await writeJsonFileInFolder(folderHandle, dailyFileName, stateSnapshot, true);
+            if (ok) {
+              showToast(`تم حفظ ملف اليوم في الفولدر: ${dailyFileName}`);
+              return true;
+            }
+          } catch (err) {}
+        }
+        // Fallback download if directory handle isn't granted yet
+        try {
+          const blob = new Blob([JSON.stringify(stateSnapshot, null, 2)], { type: 'application/json' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = dailyFileName;
+          a.style.display = 'none';
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 1500);
+          showToast(`تم حفظ ملف اليوم (${dailyFileName}) — اربط الفولدر لحفظه مباشرة داخله`);
+          return true;
+        } catch (e) {
+          setSystemHealthAlert('err', 'تنبيه: تعذر حفظ ملف اليوم بعد الاعتماد! خُد نسخة JSON يدوياً فوراً.');
+          return false;
+        }
+      }
+
+      window.chooseLocalBackupFolder = async function () {
+        if (typeof window.showDirectoryPicker !== 'function') {
+          updateFolderBackupUI('unsupported');
+          setSystemHealthAlert('warn', 'هذا المتصفح لا يدعم اختيار الفولدر المباشر؛ يمكنك استخدام «حفظ JSON الآن» أو فتح الرابط عبر Chrome الداعم للفولدر.');
+          showToast('المتصفح لا يدعم اختيار الفولدر المباشر', 'warn');
+          return;
+        }
+        try {
+          const dir = await window.showDirectoryPicker({ mode: 'readwrite' });
+          folderHandle = dir;
+          await saveFolderHandleToDb(dir);
+          const ok = await writeJsonFileInFolder(dir, 'p2p_live.json', state, true);
+          if (ok) {
+            window.dismissSystemHealthAlert();
+            showToast(`تم ربط الفولدر (${dir.name}) وحفظ p2p_live.json`);
+          }
+        } catch (err) {
+          if (err && err.name === 'AbortError') return;
+          setSystemHealthAlert('warn', 'تعذر فتح أو ربط الفولدر المختار على الجهاز.');
+          showToast('تعذر ربط الفولدر', 'warn');
+        }
+      };
+
+      window.regrantFolderAccess = async function () {
+        if (!folderHandle) {
+          folderHandle = await loadFolderHandleFromDb();
+        }
+        if (!folderHandle) {
+          await window.chooseLocalBackupFolder();
+          return;
+        }
+        try {
+          const ok = await writeJsonFileInFolder(folderHandle, 'p2p_live.json', state, true);
+          if (ok) {
+            window.dismissSystemHealthAlert();
+            showToast(`تمت إعادة تفعيل صلاحية الفولدر (${folderHandle.name})`);
+          }
+        } catch (err) {
+          await window.chooseLocalBackupFolder();
+        }
+      };
+
+      window.syncFolderNowManual = async function () {
+        if (!folderHandle) {
+          await window.chooseLocalBackupFolder();
+          return;
+        }
+        try {
+          const ok = await writeJsonFileInFolder(folderHandle, 'p2p_live.json', state, true);
+          if (ok) {
+            window.dismissSystemHealthAlert();
+            showToast('تم تحديث ملف p2p_live.json داخل الفولدر الآن');
+          }
+        } catch (err) {
+          setSystemHealthAlert('warn', 'تعذر الكتابة في الفولدر الآن؛ تأكد من الصلاحية.');
+        }
+      };
+
       function saveState() {
         try {
           updateUndoButtonUI();
           state.updatedAt = Date.now();
           localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+          queueFolderOverwrite(state);
           scheduleCloudPush();
         } catch (e) {
+          setSystemHealthAlert('err', 'خطأ خطير: فشل الحفظ المحلي في المتصفح! قد تكون الذاكرة ممتلئة أو وضع التصفح مقيد.');
           showToast('تعذر حفظ البيانات محلياً', 'err');
         }
       }
@@ -2987,8 +3292,9 @@
 
         state.justApproved = true;
         saveState();
+        saveDailyApprovalJsonToFolder(state);
         renderAll();
-        showToast('تم الاعتماد وترحيل الربح الشهري وتصفير الربح الحالي');
+        showToast('تم الاعتماد وترحيل الربح الشهري وحفظ ملف اليوم');
       };
 
       window.closeMonthProfit = function () {
@@ -3296,6 +3602,34 @@
         showToast(txType === 'recv' ? `تم تسجيل استلام ${fmt(amount)}` : `تم تسجيل إرسال ${fmt(amount)}`);
       };
 
+      window.confirmResetSingleSimLimit = function (simId) {
+        const sim = state.sims.find((s) => s.id === simId);
+        if (!sim) return;
+        document.getElementById('deleteConfirmText').textContent = `هل أنت متأكد من تصفير ليمت هذه الشريحة (${sim.label} - ${sim.phone}) فقط؟`;
+        const btn = document.getElementById('confirmDeleteBtn');
+        btn.textContent = 'نعم، تصفير ليمت الشريحة';
+        btn.onclick = function () {
+          pushUndoStep(`تصفير ليمت ${sim.label}`);
+          sim.currentDayRecv = 0;
+          sim.nextDayRecv = 0;
+          sim.monthlyRecv = 0;
+          sim.currentDaySend = 0;
+          sim.nextDaySend = 0;
+          sim.monthlySend = 0;
+          sim.closedForMonth = false;
+          const carryAmt = Math.max(0, parseNum(sim.balance));
+          sim.openingCarry = carryAmt;
+          sim.monthlyOpeningCarry = carryAmt;
+          sim.hasActivity = carryAmt > 0;
+          saveState();
+          btn.textContent = 'نعم، حذف نهائي';
+          window.closeModal('deleteConfirmModal');
+          renderAll();
+          showToast(`تم تصفير ليمت الشريحة: ${sim.label}`);
+        };
+        document.getElementById('deleteConfirmModal').classList.add('open');
+      };
+
       window.resetMonthlyLimitsManual = function () {
         pushUndoStep('تصفير الليمت الشهري');
         state.sims.forEach((sim) => {
@@ -3596,6 +3930,10 @@
                           <div class="flex items-center gap-1.5 flex-wrap">
                             ${buildSimColorPickerHtml(sim)}
                             <span class="text-xs font-bold text-emerald-400 ml-1">الرصيد: ${fmt(sim.balance)} ج.م</span>
+                            <button type="button" onclick="window.confirmResetSingleSimLimit('${sim.id}')"
+                              class="bg-sky-500/20 hover:bg-sky-500/35 text-sky-300 border border-sky-500/35 font-bold px-2 py-1 rounded-lg text-[11px] cursor-pointer">
+                              ↻ تصفير ليمت الخط
+                            </button>
                             <button type="button" onclick="window.openEditSimModal('${sim.id}')"
                               class="bg-amber-500/20 hover:bg-amber-500/35 text-amber-300 border border-amber-500/30 font-bold px-2 py-1 rounded-lg text-[11px]">
                               ✏️ تعديل
@@ -4284,6 +4622,55 @@
         showToast(`تم مسح رصيد منصة ${plat.name}`);
       };
 
+      window.openEditPlatformModal = function (platId) {
+        const plat = state.usdtPlatforms.find((p) => p.id === platId);
+        if (!plat) return;
+        document.getElementById('editPlatformId').value = plat.id;
+        document.getElementById('editPlatformName').value = plat.name || '';
+        document.getElementById('editPlatformModal').classList.add('open');
+        setTimeout(() => document.getElementById('editPlatformName').focus(), 50);
+      };
+
+      window.confirmEditPlatform = function (e) {
+        e.preventDefault();
+        const platId = document.getElementById('editPlatformId').value;
+        const plat = state.usdtPlatforms.find((p) => p.id === platId);
+        if (!plat) return;
+        const newName = (document.getElementById('editPlatformName').value || '').trim();
+        if (!newName) return;
+        pushUndoStep(`تعديل اسم منصة ${plat.name}`);
+        const oldName = plat.name;
+        plat.name = newName;
+        state.logs.usdt.forEach((tx) => {
+          if (tx.clientId === plat.id || tx.clientName === `منصة: ${oldName}`) {
+            tx.clientName = `منصة: ${newName}`;
+          }
+        });
+        saveState();
+        window.closeModal('editPlatformModal');
+        renderAll();
+        showToast(`تم تعديل اسم المنصة إلى: ${newName}`);
+      };
+
+      window.openDeletePlatform = function (platId) {
+        const plat = state.usdtPlatforms.find((p) => p.id === platId);
+        if (!plat) return;
+        document.getElementById('deleteConfirmText').textContent = `هل أنت متأكد من حذف المنصة "${plat.name}"؟`;
+        const btn = document.getElementById('confirmDeleteBtn');
+        btn.textContent = 'نعم، حذف نهائي';
+        btn.onclick = function () {
+          const idx = state.usdtPlatforms.findIndex((p) => p.id === platId);
+          if (idx === -1) return;
+          pushUndoStep(`حذف منصة ${plat.name}`);
+          state.usdtPlatforms.splice(idx, 1);
+          saveState();
+          window.closeModal('deleteConfirmModal');
+          renderAll();
+          showToast(`تم حذف المنصة: ${plat.name}`);
+        };
+        document.getElementById('deleteConfirmModal').classList.add('open');
+      };
+
       window.addUsdtQuickBox = function (e) {
         e.preventDefault();
         pushUndoStep('إضافة خانة USDT');
@@ -4515,21 +4902,33 @@
         const platGrid = document.getElementById('usdtPlatformsGrid');
         if (platGrid) {
           platGrid.innerHTML = state.usdtPlatforms.map((p) => `
-            <form onsubmit="window.savePlatformBalance(event, '${p.id}')" class="bg-slate-900/80 border border-slate-700/70 rounded-xl p-2.5 space-y-1.5">
+            <div class="bg-slate-900/80 border border-slate-700/70 rounded-xl p-2.5 space-y-1.5">
               <div class="flex items-center justify-between text-xs gap-1">
-                <span class="font-extrabold text-white">${p.name}</span>
-                <div class="flex items-center gap-1.5">
-                  <span class="text-teal-300 font-bold">${fmt(p.balance, 2)} USDT</span>
-                  <button type="button" onclick="window.clearPlatformBalance('${p.id}')"
-                    class="bg-rose-500/20 hover:bg-rose-500/35 text-rose-300 px-2 py-0.5 rounded text-[10px] font-bold">
-                    مسح
+                <span class="font-extrabold text-white truncate">${p.name}</span>
+                <div class="flex items-center gap-1 shrink-0">
+                  <button type="button" onclick="window.openEditPlatformModal('${p.id}')"
+                    class="bg-amber-500/20 hover:bg-amber-500/35 text-amber-300 px-1.5 py-0.5 rounded text-[10px] font-bold cursor-pointer">
+                    ✏️ تعديل
+                  </button>
+                  <button type="button" onclick="window.openDeletePlatform('${p.id}')"
+                    class="bg-rose-500/20 hover:bg-rose-500/35 text-rose-300 px-1.5 py-0.5 rounded text-[10px] font-bold cursor-pointer">
+                    🗑 حذف
                   </button>
                 </div>
               </div>
-              <input id="platBal_${p.id}" type="text" inputmode="decimal" enterkeyhint="done"
-                placeholder="تحديث رصيد ${p.name} - Enter"
-                class="w-full px-2.5 py-1.5 text-xs font-bold" />
-            </form>
+              <div class="flex items-center justify-between text-xs gap-1">
+                <span class="text-teal-300 font-extrabold">${fmt(p.balance, 2)} USDT</span>
+                <button type="button" onclick="window.clearPlatformBalance('${p.id}')"
+                  class="bg-slate-800 hover:bg-slate-700 text-rose-300 border border-slate-700 px-2 py-0.5 rounded text-[10px] font-bold cursor-pointer">
+                  مسح الرصيد
+                </button>
+              </div>
+              <form onsubmit="window.savePlatformBalance(event, '${p.id}')">
+                <input id="platBal_${p.id}" type="text" inputmode="decimal" enterkeyhint="done"
+                  placeholder="تحديث رصيد ${p.name} - Enter"
+                  class="w-full px-2.5 py-1.5 text-xs font-bold" />
+              </form>
+            </div>
           `).join('');
         }
 
@@ -5773,7 +6172,31 @@
         renderArchivePage();
       }
 
-      // Initialize on load + Auto Cloud Sync
+      window.addEventListener('error', function (ev) {
+        setSystemHealthAlert('err', `تنبيه: حدث خطأ في البرنامج (${ev.message || 'خطأ غير متوقع'}) — خُد نسخة JSON فوراً.`);
+      });
+      window.addEventListener('unhandledrejection', function () {
+        setSystemHealthAlert('warn', 'تنبيه: حدث خلل في عملية سحابية أو خلفية في البرنامج.');
+      });
+
+      // Initialize on load + Restore Folder Handle + Auto Cloud Sync
+      (async function initFolderHandle() {
+        if (typeof window.showDirectoryPicker !== 'function') {
+          updateFolderBackupUI('unsupported');
+          return;
+        }
+        const savedDir = await loadFolderHandleFromDb();
+        if (savedDir) {
+          folderHandle = savedDir;
+          const granted = await ensureFolderPermission(savedDir, false);
+          updateFolderBackupUI(granted ? 'ready' : 'permission_needed', savedDir.name);
+          if (!granted) {
+            setSystemHealthAlert('warn', `الفولدر (${savedDir.name}) محفوظ ولكن يحتاج تأكيد صلاحية الكتابة — اضغط «إعادة ربط الفولدر».`);
+          }
+        } else {
+          updateFolderBackupUI('none');
+        }
+      })();
       window.navigateTo(state.currentPage || 'dashboard');
       if (getCloudEndpoint()) {
         pullStateFromCloud(true);
