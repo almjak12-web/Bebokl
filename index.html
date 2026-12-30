@@ -207,18 +207,18 @@
     </div>
   </header>
 
-  <!-- Clear System Health / Save / Sync Alert Banner -->
+  <!-- Top Alert Bar: Shown ONLY if Cloud is disconnected/errored OR Folder backup has an issue -->
   <div id="systemHealthBanner" class="hidden max-w-5xl mx-auto px-3 pt-2.5 no-print">
-    <div id="systemHealthBannerBox" class="rounded-2xl border px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs font-extrabold shadow-lg">
+    <div id="systemHealthBannerBox" class="rounded-2xl border border-amber-400/75 bg-amber-950/90 text-amber-100 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs font-extrabold shadow-lg">
       <div id="systemHealthBannerMsg" class="flex-1 leading-relaxed"></div>
       <div class="flex items-center gap-1.5 shrink-0">
-        <button type="button" onclick="window.regrantFolderAccess()"
-          class="bg-emerald-600 hover:bg-emerald-500 text-white px-2.5 py-1 rounded-lg text-[11px] font-black cursor-pointer">
-          📁 إعادة ربط الفولدر
+        <button type="button" id="topAlertFolderBtn" onclick="window.regrantFolderAccess()"
+          class="hidden bg-emerald-600 hover:bg-emerald-500 text-white px-2.5 py-1 rounded-lg text-[11px] font-black cursor-pointer">
+          🔓 تفعيل الفولدر
         </button>
-        <button type="button" onclick="window.exportBackupJson()"
-          class="bg-slate-900/90 hover:bg-slate-950 text-white border border-white/25 px-2.5 py-1 rounded-lg text-[11px] font-black cursor-pointer">
-          ⬇ حفظ JSON الآن
+        <button type="button" id="topAlertCloudBtn" onclick="window.navigateTo('management')"
+          class="hidden bg-sky-600 hover:bg-sky-500 text-white px-2.5 py-1 rounded-lg text-[11px] font-black cursor-pointer">
+          ☁️ إعداد السحابة
         </button>
         <button type="button" onclick="window.dismissSystemHealthAlert()"
           class="bg-black/25 hover:bg-black/40 text-white px-2 py-1 rounded-lg text-[11px] font-black cursor-pointer">
@@ -2135,8 +2135,10 @@
           const lastEl = document.getElementById('lastSyncTimeText');
           if (lastEl) lastEl.textContent = `آخر مزامنة سحابية: ${stamp.full}`;
           updateCloudStatusUI('connected');
+          setCloudAlert(null, null);
         } catch (err) {
           updateCloudStatusUI('error', 'تعذر الرفع (محفوظ محلياً)');
+          setCloudAlert('err', 'تنبيه: في مشكلة في الاتصال بالسحابة');
         } finally {
           isSyncing = false;
         }
@@ -2173,8 +2175,10 @@
           const lastEl = document.getElementById('lastSyncTimeText');
           if (lastEl) lastEl.textContent = `آخر مزامنة سحابية: ${stamp.full}`;
           updateCloudStatusUI('connected');
+          setCloudAlert(null, null);
         } catch (err) {
           updateCloudStatusUI('error');
+          setCloudAlert('err', 'تنبيه: في مشكلة في الاتصال بالسحابة');
           if (!silent) showToast('تأكد من رابط Firebase وصلاحيات القراءة والكتابة', 'err');
         } finally {
           isSyncing = false;
@@ -2224,6 +2228,7 @@
         localStorage.removeItem(CLOUD_CFG_KEY);
         renderManagementPage();
         updateCloudStatusUI('offline');
+        setCloudAlert('warn', 'تنبيه: السحابة غير متصلة');
         showToast('تم فصل المزامنة السحابية (البرنامج يعمل محلياً الآن)');
       };
 
@@ -2232,8 +2237,13 @@
         const keyEl = document.getElementById('cloudSyncKeyInput');
         if (urlEl && document.activeElement !== urlEl) urlEl.value = cloudCfg.dbUrl || '';
         if (keyEl && document.activeElement !== keyEl) keyEl.value = cloudCfg.syncKey || '';
-        if (getCloudEndpoint()) updateCloudStatusUI('connected');
-        else updateCloudStatusUI('offline');
+        syncCloudAlertFromConfig();
+      if (getCloudEndpoint()) {
+          updateCloudStatusUI('connected');
+        } else {
+          updateCloudStatusUI('offline');
+          setCloudAlert('warn', 'تنبيه: السحابة غير متصلة');
+        }
       }
 
       const UNDO_LIMIT = 25;
@@ -2320,27 +2330,78 @@
         showToast(`تم التراجع عن: ${last.label}`);
       };
 
-      let lastHealthIssue = null;
       let folderHandle = null;
       let folderWriteQueue = Promise.resolve();
+      let folderAlertState = null; // null | { level, msg }
+      let cloudAlertState = null;  // null | { level, msg }
+      let alertDismissedSignature = '';
 
-      function setSystemHealthAlert(level, msg) {
-        lastHealthIssue = { level, msg, at: Date.now() };
+      function refreshTopAlertBanner() {
         const wrap = document.getElementById('systemHealthBanner');
         const box = document.getElementById('systemHealthBannerBox');
         const txt = document.getElementById('systemHealthBannerMsg');
+        const fBtn = document.getElementById('topAlertFolderBtn');
+        const cBtn = document.getElementById('topAlertCloudBtn');
         if (!wrap || !box || !txt) return;
+
+        const parts = [];
+        let maxLevel = null;
+        if (folderAlertState) {
+          parts.push(folderAlertState.msg);
+          maxLevel = folderAlertState.level;
+        }
+        if (cloudAlertState) {
+          parts.push(cloudAlertState.msg);
+          if (cloudAlertState.level === 'err' || !maxLevel) maxLevel = cloudAlertState.level;
+        }
+
+        if (parts.length === 0) {
+          alertDismissedSignature = '';
+          wrap.classList.add('hidden');
+          return;
+        }
+
+        const combinedMsg = parts.join(' • ');
+        const sig = `${maxLevel}:${combinedMsg}`;
+        if (alertDismissedSignature === sig) {
+          wrap.classList.add('hidden');
+          return;
+        }
+
         wrap.classList.remove('hidden');
-        txt.textContent = msg;
-        if (level === 'err') {
-          box.className = 'rounded-2xl border border-rose-400/70 bg-rose-950/90 text-rose-100 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs font-extrabold shadow-lg';
+        txt.textContent = combinedMsg;
+        if (fBtn) fBtn.classList.toggle('hidden', !folderAlertState);
+        if (cBtn) cBtn.classList.toggle('hidden', !cloudAlertState);
+
+        if (maxLevel === 'err') {
+          box.className = 'rounded-2xl border border-rose-400/75 bg-rose-950/90 text-rose-100 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs font-extrabold shadow-lg';
         } else {
-          box.className = 'rounded-2xl border border-amber-400/70 bg-amber-950/90 text-amber-100 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs font-extrabold shadow-lg';
+          box.className = 'rounded-2xl border border-amber-400/75 bg-amber-950/90 text-amber-100 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs font-extrabold shadow-lg';
+        }
+      }
+
+      function setFolderAlert(level, msg) {
+        folderAlertState = msg ? { level: level || 'warn', msg } : null;
+        refreshTopAlertBanner();
+      }
+
+      function setCloudAlert(level, msg) {
+        cloudAlertState = msg ? { level: level || 'warn', msg } : null;
+        refreshTopAlertBanner();
+      }
+
+      function syncCloudAlertFromConfig() {
+        if (!getCloudEndpoint()) {
+          setCloudAlert('warn', 'تنبيه: السحابة غير متصلة');
         }
       }
 
       window.dismissSystemHealthAlert = function () {
-        lastHealthIssue = null;
+        const parts = [];
+        let maxLevel = null;
+        if (folderAlertState) { parts.push(folderAlertState.msg); maxLevel = folderAlertState.level; }
+        if (cloudAlertState) { parts.push(cloudAlertState.msg); if (cloudAlertState.level === 'err' || !maxLevel) maxLevel = cloudAlertState.level; }
+        alertDismissedSignature = `${maxLevel}:${parts.join(' • ')}`;
         const wrap = document.getElementById('systemHealthBanner');
         if (wrap) wrap.classList.add('hidden');
       };
@@ -2350,19 +2411,31 @@
         const nameEl = document.getElementById('folderBackupNameText');
         const label = folderName || (folderHandle && folderHandle.name) || 'غير محدد';
         if (nameEl) nameEl.textContent = `الفولدر الحالي: ${label}`;
-        if (!badge) return;
+
         if (status === 'ready') {
-          badge.className = 'text-xs font-extrabold px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/35';
-          badge.textContent = 'جاهز (استبدال تلقائي ✓)';
+          if (badge) {
+            badge.className = 'text-xs font-extrabold px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/35';
+            badge.textContent = 'جاهز (استبدال تلقائي ✓)';
+          }
+          setFolderAlert(null, null);
         } else if (status === 'permission_needed') {
-          badge.className = 'text-xs font-extrabold px-3 py-1 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/35';
-          badge.textContent = 'يحتاج تأكيد صلاحية الفولدر';
+          if (badge) {
+            badge.className = 'text-xs font-extrabold px-3 py-1 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/35';
+            badge.textContent = 'يحتاج تأكيد صلاحية الفولدر';
+          }
+          setFolderAlert('warn', `تنبيه: في مشكلة في صلاحية الحفظ في الفولدر (${label})`);
         } else if (status === 'unsupported') {
-          badge.className = 'text-xs font-extrabold px-3 py-1 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/35';
-          badge.textContent = 'المتصفح لا يدعم الفولدر المباشر';
+          if (badge) {
+            badge.className = 'text-xs font-extrabold px-3 py-1 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/35';
+            badge.textContent = 'المتصفح لا يدعم الفولدر المباشر';
+          }
+          setFolderAlert('warn', 'تنبيه: المتصفح لا يدعم الحفظ المباشر في الفولدر');
         } else {
-          badge.className = 'text-xs font-extrabold px-3 py-1 rounded-full bg-slate-800 text-slate-300';
-          badge.textContent = 'لم يتم اختيار فولدر';
+          if (badge) {
+            badge.className = 'text-xs font-extrabold px-3 py-1 rounded-full bg-slate-800 text-slate-300';
+            badge.textContent = 'لم يتم اختيار فولدر';
+          }
+          setFolderAlert('warn', 'تنبيه: لم يتم ربط فولدر للحفظ في الفولدر بعد');
         }
       }
 
@@ -2430,7 +2503,7 @@
         const okPerm = await ensureFolderPermission(handle, requestIfPrompt);
         if (!okPerm) {
           updateFolderBackupUI('permission_needed', handle.name);
-          setSystemHealthAlert('warn', 'تنبيه الحفظ في الفولدر: المتصفح يحتاج إعادة تأكيد صلاحية الفولدر — اضغط «إعادة ربط الفولدر».');
+          setFolderAlert('warn', 'تنبيه: في مشكلة في صلاحية الحفظ في الفولدر');
           return false;
         }
         const fileHandle = await handle.getFileHandle(fileName, { create: true });
@@ -2448,7 +2521,7 @@
             await writeJsonFileInFolder(folderHandle, 'p2p_live.json', stateSnapshot, false);
           } catch (err) {
             updateFolderBackupUI('permission_needed', folderHandle.name);
-            setSystemHealthAlert('warn', 'تنبيه: تعذر الاستبدال التلقائي داخل الفولدر الآن — اضغط «إعادة ربط الفولدر» أو «حفظ JSON الآن».');
+            setFolderAlert('err', 'تنبيه: فشل الحفظ في الفولدر أثناء التحديث');
           }
         });
       }
@@ -2481,7 +2554,7 @@
           showToast(`تم حفظ ملف اليوم (${dailyFileName}) — اربط الفولدر لحفظه مباشرة داخله`);
           return true;
         } catch (e) {
-          setSystemHealthAlert('err', 'تنبيه: تعذر حفظ ملف اليوم بعد الاعتماد! خُد نسخة JSON يدوياً فوراً.');
+          setFolderAlert('err', 'تنبيه: فشل حفظ ملف اليوم في الفولدر بعد الاعتماد');
           return false;
         }
       }
@@ -2489,7 +2562,7 @@
       window.chooseLocalBackupFolder = async function () {
         if (typeof window.showDirectoryPicker !== 'function') {
           updateFolderBackupUI('unsupported');
-          setSystemHealthAlert('warn', 'هذا المتصفح لا يدعم اختيار الفولدر المباشر؛ يمكنك استخدام «حفظ JSON الآن» أو فتح الرابط عبر Chrome الداعم للفولدر.');
+          setFolderAlert('warn', 'تنبيه: المتصفح لا يدعم الحفظ المباشر في الفولدر');
           showToast('المتصفح لا يدعم اختيار الفولدر المباشر', 'warn');
           return;
         }
@@ -2504,7 +2577,7 @@
           }
         } catch (err) {
           if (err && err.name === 'AbortError') return;
-          setSystemHealthAlert('warn', 'تعذر فتح أو ربط الفولدر المختار على الجهاز.');
+          setFolderAlert('err', 'تنبيه: تعذر ربط الفولدر على الجهاز');
           showToast('تعذر ربط الفولدر', 'warn');
         }
       };
@@ -2540,7 +2613,7 @@
             showToast('تم تحديث ملف p2p_live.json داخل الفولدر الآن');
           }
         } catch (err) {
-          setSystemHealthAlert('warn', 'تعذر الكتابة في الفولدر الآن؛ تأكد من الصلاحية.');
+          setFolderAlert('err', 'تنبيه: فشل الحفظ في الفولدر');
         }
       };
 
@@ -2552,7 +2625,7 @@
           queueFolderOverwrite(state);
           scheduleCloudPush();
         } catch (e) {
-          setSystemHealthAlert('err', 'خطأ خطير: فشل الحفظ المحلي في المتصفح! قد تكون الذاكرة ممتلئة أو وضع التصفح مقيد.');
+          setFolderAlert('err', 'تنبيه: فشل الحفظ المحلي على الجهاز');
           showToast('تعذر حفظ البيانات محلياً', 'err');
         }
       }
@@ -6191,7 +6264,7 @@
           const granted = await ensureFolderPermission(savedDir, false);
           updateFolderBackupUI(granted ? 'ready' : 'permission_needed', savedDir.name);
           if (!granted) {
-            setSystemHealthAlert('warn', `الفولدر (${savedDir.name}) محفوظ ولكن يحتاج تأكيد صلاحية الكتابة — اضغط «إعادة ربط الفولدر».`);
+            setFolderAlert('warn', `تنبيه: في مشكلة في صلاحية الفولدر (${savedDir.name})`);
           }
         } else {
           updateFolderBackupUI('none');
